@@ -234,6 +234,15 @@ services:
         condition: service_healthy
     environment:
       TZ: UTC
+      # OpenTelemetry Java agent: Graylog's OpenTelemetry input accepts logs over gRPC only,
+      # so traces and metrics are disabled. Override the endpoint with OTEL_GRAYLOG_ENDPOINT.
+      OTEL_SERVICE_NAME: bff
+      OTEL_TRACES_EXPORTER: none
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: grpc
+      OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: ${OTEL_GRAYLOG_ENDPOINT:-http://graylog:4317}
+      OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=local
     healthcheck:
       test: [ "CMD", "curl", "--silent", "--fail", "http://localhost:8080/bff/v1/monitor/status" ]
       interval: 60s
