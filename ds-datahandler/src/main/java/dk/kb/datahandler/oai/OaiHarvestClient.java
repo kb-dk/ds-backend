@@ -38,6 +38,8 @@ import org.xml.sax.SAXException;
 
 public class OaiHarvestClient {
     private static final Logger log = LoggerFactory.getLogger(OaiHarvestClient.class);
+    // Shared so the parallel GetRecord calls reuse connections instead of creating a client per record
+    private static final HttpClient HTTP = HttpClient.newBuilder().build();
 
     private OaiTargetDto oaiTarget = null;
     private boolean completed=false;
@@ -249,8 +251,6 @@ public class OaiHarvestClient {
      * Preservica 7 wants basic authentication in every single call.
      */
     protected static String getHttpResponse(String uri, String user, String password) throws IOException, InterruptedException {
-        HttpClient client = HttpClient.newBuilder().build();
-
         HttpRequest request = HttpRequest.newBuilder()                          
                 .uri(URI.create(uri))
                 .header("User-Agent", "Java 11 HttpClient Bot")
@@ -263,7 +263,7 @@ public class OaiHarvestClient {
         int sleepSeconds = ServiceConfig.getOaiRetrySeconds();
         while (attempt < maxRetries){
             try {
-                response = client.send(request, BodyHandlers.ofString());
+                response = HTTP.send(request, BodyHandlers.ofString());
 
                 //log.debug("http header:"+response.headers());
                 //log.debug("http body:"+response.body());if
