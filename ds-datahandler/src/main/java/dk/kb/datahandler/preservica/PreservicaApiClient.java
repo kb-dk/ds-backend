@@ -143,7 +143,7 @@ public class PreservicaApiClient {
             List<Hit> hits = new ArrayList<>();
             for (int i = 0; i < objectIds.size(); i++) {
                 String id = objectIds.get(i).asText().replaceFirst("^sdb:[A-Z]+\\|", "");
-                hits.add(new Hit(id, updated(id, value.path("metadata").path(i))));
+                hits.add(new Hit(id, extractUpdated(id, value.path("metadata").path(i))));
             }
             return new SearchResult(hits, value.path("totalHits").asLong());
         } catch (IOException e) {
@@ -152,7 +152,7 @@ public class PreservicaApiClient {
     }
 
     // The metadata of a hit is a list of {name, value}; xip.updated is epoch milliseconds
-    private static Instant updated(String id, JsonNode hitMetadata) {
+    private static Instant extractUpdated(String id, JsonNode hitMetadata) {
         for (JsonNode field : hitMetadata) {
             if (PAGING_FIELD.equals(field.path("name").asText()) && field.path("value").isNumber()) {
                 return Instant.ofEpochMilli(field.path("value").asLong());
