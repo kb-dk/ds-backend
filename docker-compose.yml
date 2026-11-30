@@ -232,6 +232,11 @@ services:
     depends_on:
       keycloak:
         condition: service_healthy
+      # Wait until Graylog is healthy (the image's own healthcheck), so its OpenTelemetry input is
+      # likely up before bff sends its first logs and the startup logs are not lost.
+      graylog:
+        condition: service_healthy
+        required: true
     environment:
       TZ: UTC
       # OpenTelemetry Java agent: Graylog's OpenTelemetry input accepts logs over gRPC only,
