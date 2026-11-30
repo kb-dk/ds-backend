@@ -26,8 +26,10 @@ services:
     image: mongo:7.0
     container_name: ds-graylog-mongodb
     # The entrypoint starts as root, chowns /data/db and switches to the mongodb user.
+    # DAC_READ_SEARCH lets root look inside /data/db once it holds data owned by mongodb.
     cap_add:
       - CHOWN
+      - DAC_READ_SEARCH
       - SETUID
       - SETGID
     environment:
