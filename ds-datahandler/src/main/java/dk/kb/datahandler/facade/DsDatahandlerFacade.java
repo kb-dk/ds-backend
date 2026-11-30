@@ -322,7 +322,7 @@ public class DsDatahandlerFacade {
         Instant runStart = resumed == null ? Instant.now() : resumed.runStart();
 
         PreservicaApiClient searchClient = new PreservicaApiClient(search);
-        PreservicaSearchPager pager = new PreservicaSearchPager(searchClient, search.getPageSize(), from);
+        PreservicaSearchPager pager = new PreservicaSearchPager(searchClient::search, search.getPageSize(), from);
         OaiHarvestClient oaiClient = new OaiHarvestClient(oaiTargetDto, null);
         OaiResponseFilter filter = createOaiFilter(oaiTargetDto, getDsStorageApiClient());
 

@@ -17,7 +17,16 @@ import java.util.List;
  * Not thread safe.
  */
 public class PreservicaSearchPager {
-    private final PreservicaApiClient preservicaApiClient;
+    /**
+     * A search for the first {@code max} hits with {@code xip.updated >= from} (all hits if {@code from} is null),
+     * sorted ascending on {@code xip.updated}, as {@link PreservicaApiClient#search} does.
+     */
+    @FunctionalInterface
+    public interface Search {
+        PreservicaApiClient.SearchResult search(Instant from, int max);
+    }
+
+    private final Search search;
     private final int pageSize;
     // Inclusive xip.updated the next search starts from: the last xip.updated of the previous page
     private Instant fromUpdated;
@@ -30,11 +39,11 @@ public class PreservicaSearchPager {
     /**
      * @param from inclusive {@code xip.updated} to start from, or null to start from the beginning.
      */
-    public PreservicaSearchPager(PreservicaApiClient preservicaApiClient, int pageSize, Instant from) {
+    public PreservicaSearchPager(Search search, int pageSize, Instant from) {
         if (pageSize < 2) {
             throw new IllegalArgumentException("pageSize must be at least 2, was " + pageSize);
         }
-        this.preservicaApiClient = preservicaApiClient;
+        this.search = search;
         this.pageSize = pageSize;
         this.fromUpdated = from;
     }
@@ -46,7 +55,7 @@ public class PreservicaSearchPager {
         if (done) {
             return List.of();
         }
-        PreservicaApiClient.SearchResult result = preservicaApiClient.search(fromUpdated, pageSize);
+        PreservicaApiClient.SearchResult result = search.search(fromUpdated, pageSize);
         if (totalHits < 0) {
             totalHits = result.totalHits();
         }

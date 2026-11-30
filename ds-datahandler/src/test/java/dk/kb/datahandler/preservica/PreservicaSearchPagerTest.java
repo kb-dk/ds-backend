@@ -1,6 +1,5 @@
 package dk.kb.datahandler.preservica;
 
-import dk.kb.datahandler.model.v1.PreservicaSearchDto;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -17,20 +16,12 @@ public class PreservicaSearchPagerTest {
     /**
      * Search over a fixed list of hits, sorted on updated and then id, like the order Preservica returns ties in.
      */
-    private static class FakeSource extends PreservicaApiClient {
+    private static class FakeSource implements PreservicaSearchPager.Search {
         private final List<PreservicaApiClient.Hit> hits;
         int searches = 0;
 
         FakeSource(List<PreservicaApiClient.Hit> hits) {
-            super(unusedSearchConfig());
             this.hits = hits;
-        }
-
-        private static PreservicaSearchDto unusedSearchConfig() {
-            PreservicaSearchDto search = new PreservicaSearchDto();
-            search.setApiUrl("http://unused");
-            search.setQuery("{}");
-            return search;
         }
 
         @Override
