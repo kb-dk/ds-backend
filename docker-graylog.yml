@@ -11,10 +11,25 @@
 # (min. 16 characters), so it is defined once here and referenced with *graylog-password-secret.
 x-graylog-password-secret: &graylog-password-secret graylogDatanodeSecret
 
+# Hardening shared by all services: no privilege escalation and no Linux capabilities.
+# Merged into each service with <<: *graylog-hardening; each service adds back only the
+# capabilities it needs with cap_add.
+x-graylog-hardening: &graylog-hardening
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
 services:
   mongodb:
+    <<: *graylog-hardening
     image: mongo:7.0
     container_name: ds-graylog-mongodb
+    # The entrypoint starts as root, chowns /data/db and switches to the mongodb user.
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
     environment:
       TZ: UTC
     volumes:
@@ -23,9 +38,17 @@ services:
       - graylog_network
 
   graylog-datanode:
+    <<: *graylog-hardening
     image: graylog/graylog-datanode:6.3
     container_name: ds-graylog-datanode
     hostname: datanode
+    # The entrypoint starts as root, creates the OpenSearch directories in the data volume
+    # (owned by the graylog user) and switches to that user.
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - SETUID
+      - SETGID
     environment:
       TZ: UTC
       GRAYLOG_DATANODE_NODE_ID_FILE: /var/lib/graylog-datanode/node-id
@@ -47,8 +70,13 @@ services:
       - mongodb
 
   graylog:
+    <<: *graylog-hardening
     image: graylog/graylog:6.3
     container_name: ds-graylog
+    # The image's java binary has the cap_net_bind_service file capability and cannot be
+    # executed without it.
+    cap_add:
+      - NET_BIND_SERVICE
     entrypoint: /usr/bin/tini -- /docker-entrypoint.sh
     environment:
       TZ: UTC
