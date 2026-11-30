@@ -103,19 +103,22 @@ services:
     depends_on:
       - mongodb
       - graylog-datanode
+      - graylog-init # Runs graylog-init whenever graylog is started
 
   # One-shot job: creates the OpenTelemetry (gRPC) input and the per-service streams via the
   # Graylog API (conf/graylog/init-graylog.sh), then exits.
+  # It does not depend on graylog (graylog depends on it, so it starts with graylog); the
+  # script itself waits up to 10 minutes for the Graylog API to become available.
   graylog-init:
     image: curlimages/curl:8.11.1
     container_name: ds-graylog-init
     entrypoint: [ "sh", "/init-graylog.sh" ]
+    environment:
+      GRAYLOG_URL: http://graylog:9000
     volumes:
       - ./conf/graylog/init-graylog.sh:/init-graylog.sh:ro
     networks:
       - graylog_network
-    depends_on:
-      - graylog
     restart: "no"
 
 volumes:
