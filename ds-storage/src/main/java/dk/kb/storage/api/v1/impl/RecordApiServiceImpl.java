@@ -295,16 +295,6 @@ public class RecordApiServiceImpl extends ImplBase implements RecordApi {
     }
 
     @Override
-    public void clearKalturaIdForRecord(String referenceId) {
-        try {
-            log.debug("clearKalturaIdForRecord() called with call details: {}", getCallDetails());
-            RecordFacade.clearKalturaIdForRecord(referenceId);
-        } catch (Exception e) {
-            throw handleException(e);
-        }
-    }
-
-    @Override
     public void updateReferenceIdForRecord(String recordId, String referenceId) {
         try {
             log.debug("updateReferenceIdForRecord() called with call details: {}", getCallDetails());

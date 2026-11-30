@@ -166,14 +166,14 @@ public class KalturaValidationJob {
                         prefix, kalturaId, id, status, verb);
                 if (!dryRun) {
                     deleteStream(kalturaId);
-                    clearKalturaIdForRecord(storageClient, fileId);
+                    storageClient.updateKalturaIdForRecord(fileId, null);
                 }
                 summary.addNoContent();
             } else if (status == null) {
                 log.info("{}Kaltura entry='{}' for id='{}' does not exist in Kaltura. {} clear kalturaId.",
                         prefix, kalturaId, id, verb);
                 if (!dryRun) {
-                    clearKalturaIdForRecord(storageClient, fileId);
+                        storageClient.updateKalturaIdForRecord(fileId, null);
                 }
                 summary.addNotFound();
             } else { //Never delete on a status this job does not know
@@ -205,10 +205,6 @@ public class KalturaValidationJob {
             return false;
         }
         return true;
-    }
-
-    static void clearKalturaIdForRecord(DsStorageClient storageClient, String fileId) {
-        storageClient.clearKalturaIdForRecord(fileId);
     }
 
     /**

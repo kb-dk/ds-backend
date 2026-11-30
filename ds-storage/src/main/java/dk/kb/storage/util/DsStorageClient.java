@@ -471,27 +471,6 @@ public class DsStorageClient {
     }
 
     /**
-     * Clear the Kaltura id for a record, setting it to null.
-     * Used when the kalturaId no longer points to a valid Kaltura entry, so the record becomes
-     * eligible for re-upload again.
-     *
-     * @param referenceId (required)
-     * @throws ServiceException if fails to make API call
-     */
-    public void clearKalturaIdForRecord(String referenceId) throws ServiceException {
-        try {
-            URI uri = new URIBuilder(serviceURI)
-                    .appendPathSegments("record", "clearKalturaId")
-                    .addParameter("referenceId", referenceId)
-                    .build();
-            Service2ServiceRequest.httpCallWithOAuthToken(uri, "POST", null, null);
-        } catch (URISyntaxException e) {
-            log.error("Invalid url:" + e.getMessage());
-            throw new InternalServiceException(CLIENT_URL_EXCEPTION);
-        }
-    }
-
-    /**
      * Create a new transcription.
      *
      * @param TranscriptionDto  

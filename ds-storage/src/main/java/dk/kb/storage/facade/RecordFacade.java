@@ -423,21 +423,6 @@ public class RecordFacade {
     }
 
     /**
-     * Clear the kalturaId for a record, setting it to null. Used when the kalturaId no longer points
-     * to a valid Kaltura entry, so the record becomes eligible for re-upload again.
-     *
-     * @param referenceId the referenceId of the record to clear the kalturaId for
-     */
-    public static void clearKalturaIdForRecord(String referenceId) {
-        BaseModuleStorage.performStorageAction("clearKalturaIdForRecord(" + referenceId + ")",
-                RecordStorage.class,
-                storage -> {
-                    ((RecordStorage) storage).updateKalturaIdForRecords(referenceId, null);
-                    return null;    // Something must be returned
-                });
-    }
-
-    /**
      * Extract max {@code record.mTime}, where {@code record.mTime > mTime} in {@code origin},
      * ordered by {@code record.mTime} and limited to {@code maxRecords}.
      * Secondarily, check whether there are any records with record.mTime higher than the returned

@@ -89,7 +89,6 @@ class KalturaValidationUnitTest {
         assertEquals(0, result);
         service.verify(() -> KalturaValidationJob.getEntryStatus(any()), never());
         service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
-        service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
     }
 
     @Test
@@ -109,15 +108,17 @@ class KalturaValidationUnitTest {
         service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
                 .thenReturn(Map.of(KALTURA_ID, EntryStatus.NO_CONTENT));
         service.when(() -> KalturaValidationJob.deleteStream(any())).thenAnswer(inv -> null);
-        service.when(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any())).thenAnswer(inv -> null);
 
-        // Act
-        int result = KalturaValidationJob.validateKalturaIds(false);
+        try (MockedConstruction<DsStorageClient> clients = mockConstruction(DsStorageClient.class)) {
+            // Act
+            int result = KalturaValidationJob.validateKalturaIds(false);
+            DsStorageClient storageClient = clients.constructed().get(0);
 
-        // Assert
-        assertEquals(1, result);
-        service.verify(() -> KalturaValidationJob.deleteStream(eq(KALTURA_ID)), times(1));
-        service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), eq(FILE_ID)), times(1));
+            // Assert
+            assertEquals(1, result);
+            service.verify(() -> KalturaValidationJob.deleteStream(eq(KALTURA_ID)), times(1));
+            verify(storageClient, times(1)).updateKalturaIdForRecord(FILE_ID, null);
+        }
     }
 
     @Test
@@ -146,7 +147,6 @@ class KalturaValidationUnitTest {
             assertEquals(1, result);
             verify(storageClient, times(1)).updateKalturaIdForRecord(FILE_ID, StreamErrorTypeDto.KALTURA_TRANSCODING.getValue());
             service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
-            service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
         }
     }
 
@@ -176,7 +176,6 @@ class KalturaValidationUnitTest {
             assertEquals(1, result);
             verify(storageClient, times(1)).updateKalturaIdForRecord(FILE_ID, StreamErrorTypeDto.KALTURA_IMPORT.getValue());
             service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
-            service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
         }
     }
 
@@ -206,7 +205,6 @@ class KalturaValidationUnitTest {
             assertEquals(1, result);
             verify(storageClient, times(1)).updateKalturaIdForRecord(FILE_ID, StreamErrorTypeDto.KALTURA_BLOCKED.getValue());
             service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
-            service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
         }
     }
 
@@ -236,7 +234,6 @@ class KalturaValidationUnitTest {
             assertEquals(1, result);
             verify(storageClient, times(1)).updateKalturaIdForRecord(FILE_ID, StreamErrorTypeDto.KALTURA_SCAN.getValue());
             service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
-            service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
         }
     }
 
@@ -266,7 +263,6 @@ class KalturaValidationUnitTest {
             assertEquals(1, result);
             verify(storageClient, times(1)).updateKalturaIdForRecord(FILE_ID, StreamErrorTypeDto.KALTURA_SCAN.getValue());
             service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
-            service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
         }
     }
 
@@ -295,7 +291,6 @@ class KalturaValidationUnitTest {
             // Assert
             assertEquals(0, result);
             service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
-            service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
             verify(storageClient, never()).updateKalturaIdForRecord(any(), any());
         }
     }
@@ -325,7 +320,6 @@ class KalturaValidationUnitTest {
             // Assert
             assertEquals(0, result);
             service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
-            service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
             verify(storageClient, never()).updateKalturaIdForRecord(any(), any());
         }
     }
@@ -355,7 +349,6 @@ class KalturaValidationUnitTest {
             // Assert
             assertEquals(0, result);
             service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
-            service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
             verify(storageClient, never()).updateKalturaIdForRecord(any(), any());
         }
     }
@@ -385,7 +378,6 @@ class KalturaValidationUnitTest {
             // Assert
             assertEquals(0, result);
             service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
-            service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
             verify(storageClient, never()).updateKalturaIdForRecord(any(), any());
         }
     }
@@ -417,7 +409,6 @@ class KalturaValidationUnitTest {
             // Assert
             assertEquals(0, result);
             service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
-            service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
             verify(storageClient, never()).updateKalturaIdForRecord(any(), any());
         }
     }
@@ -438,15 +429,17 @@ class KalturaValidationUnitTest {
                 .thenReturn(records, emptyRecords);
         service.when(() -> KalturaValidationJob.getEntryStatuses(anyList())).thenReturn(Map.of());
         service.when(() -> KalturaValidationJob.getEntryStatus(KALTURA_ID)).thenReturn(null);
-        service.when(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any())).thenAnswer(inv -> null);
 
-        // Act
-        int result = KalturaValidationJob.validateKalturaIds(false);
+        try (MockedConstruction<DsStorageClient> clients = mockConstruction(DsStorageClient.class)) {
+            // Act
+            int result = KalturaValidationJob.validateKalturaIds(false);
+            DsStorageClient storageClient = clients.constructed().get(0);
 
-        // Assert
-        assertEquals(1, result);
-        service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
-        service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), eq(FILE_ID)), times(1));
+            // Assert
+            assertEquals(1, result);
+            service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
+            verify(storageClient, times(1)).updateKalturaIdForRecord(FILE_ID, null);
+        }
     }
 
     @Test
@@ -473,18 +466,20 @@ class KalturaValidationUnitTest {
         service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
                 .thenReturn(Map.of("kaltura-1", EntryStatus.NO_CONTENT, "kaltura-2", EntryStatus.NO_CONTENT));
         service.when(() -> KalturaValidationJob.deleteStream(any())).thenAnswer(inv -> null);
-        service.when(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any())).thenAnswer(inv -> null);
 
-        // Act
-        int result = KalturaValidationJob.validateKalturaIds(false);
+        try (MockedConstruction<DsStorageClient> clients = mockConstruction(DsStorageClient.class)) {
+            // Act
+            int result = KalturaValidationJob.validateKalturaIds(false);
+            DsStorageClient storageClient = clients.constructed().get(0);
 
-        // Assert
-        assertEquals(2, result);
-        service.verify(() -> KalturaValidationJob.getEntryStatuses(List.of("kaltura-1", "kaltura-2")), times(1));
-        service.verify(() -> KalturaValidationJob.deleteStream(eq("kaltura-1")), times(1));
-        service.verify(() -> KalturaValidationJob.deleteStream(eq("kaltura-2")), times(1));
-        service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), eq("file-1")), times(1));
-        service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), eq("file-2")), times(1));
+            // Assert
+            assertEquals(2, result);
+            service.verify(() -> KalturaValidationJob.getEntryStatuses(List.of("kaltura-1", "kaltura-2")), times(1));
+            service.verify(() -> KalturaValidationJob.deleteStream(eq("kaltura-1")), times(1));
+            service.verify(() -> KalturaValidationJob.deleteStream(eq("kaltura-2")), times(1));
+            verify(storageClient, times(1)).updateKalturaIdForRecord("file-1", null);
+            verify(storageClient, times(1)).updateKalturaIdForRecord("file-2", null);
+        }
     }
 
     @Test
@@ -517,7 +512,6 @@ class KalturaValidationUnitTest {
 
         // Act and Assert
         assertThrows(InternalServiceException.class, () -> KalturaValidationJob.validateKalturaIds(false));
-        service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
     }
 
     @Test
@@ -618,7 +612,6 @@ class KalturaValidationUnitTest {
         // Assert
         assertEquals(0, result);
         service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
-        service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
     }
 
     @Test
@@ -640,7 +633,6 @@ class KalturaValidationUnitTest {
 
         // Act and Assert
         assertThrows(InternalServiceException.class, () -> KalturaValidationJob.validateKalturaIds(false));
-        service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
     }
 
     @Test
@@ -673,7 +665,6 @@ class KalturaValidationUnitTest {
             // Assert
             assertEquals(2, result);
             service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
-            service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
             verify(storageClient, never()).updateKalturaIdForRecord(any(), any());
         }
     }
@@ -701,7 +692,6 @@ class KalturaValidationUnitTest {
         // Assert
         assertEquals(0, result);
         service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
-        service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
     }
 
     @Test
@@ -809,7 +799,6 @@ class KalturaValidationUnitTest {
 
         // Assert
         assertSame(permissionError, thrown.getCause());
-        service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
         assertEquals(0, summary.size());
     }
 }

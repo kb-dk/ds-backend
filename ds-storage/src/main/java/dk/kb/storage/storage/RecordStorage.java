@@ -980,6 +980,9 @@ public class RecordStorage extends BaseModuleStorage {
     }
 
     public void updateKalturaIdForRecords(String referenceId, String kalturaId) throws Exception {
+        if (kalturaId != null && kalturaId.isBlank()) { // A null sent over HTTP arrives as blank
+            kalturaId = null;
+        }
         ArrayList<String> recordIds = getIdsByReferenceId(referenceId);
 
         if (recordIds.size() > 1) {
