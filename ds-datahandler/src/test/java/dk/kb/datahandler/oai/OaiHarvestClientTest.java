@@ -4,10 +4,13 @@ import dk.kb.datahandler.model.v1.OaiTargetDto;
 import dk.kb.util.webservice.exception.InternalServiceException;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class OaiHarvestClientTest {
@@ -54,5 +57,19 @@ public class OaiHarvestClientTest {
                 </OAI-PMH>""";
 
         assertThrows(InternalServiceException.class, () -> CLIENT.parseGetRecord(xml, "test"));
+    }
+
+    @Test
+    public void getHttpResponse_whenInterrupted_thenThrowsWithoutRetry() {
+        // A retry would first sleep oaiRetrySeconds (default 10 minutes)
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+            Thread.currentThread().interrupt();
+            try {
+                assertThrows(InterruptedException.class,
+                             () -> OaiHarvestClient.getHttpResponse("http://127.0.0.1:9/oai", "user", "password"));
+            } finally {
+                Thread.interrupted();
+            }
+        });
     }
 }

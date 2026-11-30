@@ -14,7 +14,9 @@ import java.text.SimpleDateFormat;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 import dk.kb.util.webservice.exception.InternalServiceException;
@@ -115,18 +117,27 @@ public class HarvestTimeUtil {
     }
 
     /**
-     * @return the {@code xip.updated} an unfinished full search ingest of the target has completed up to, or null if
-     *         no full search ingest is in progress.
+     * How far an unfinished full search ingest has come.
+     *
+     * @param updated  the {@code xip.updated} everything up to has been ingested.
+     * @param runStart when the run that a resume continues was first started. It bounds the OAI datestamp the run may
+     *                 set when it completes.
      */
-    public static synchronized Instant loadFullIngestProgress(OaiTargetDto oaiTarget) {
+    public record FullIngestProgress(Instant updated, Instant runStart) {}
+
+    /**
+     * @return the progress of an unfinished full search ingest of the target, or null if no full search ingest is in
+     *         progress.
+     */
+    public static synchronized FullIngestProgress loadFullIngestProgress(OaiTargetDto oaiTarget) {
         return loadFullIngestProgress(getFullIngestFileName(oaiTarget));
     }
 
     /**
      * Stores how far a full search ingest of the target has come, so a stopped run can be resumed from there.
      */
-    public static synchronized void updateFullIngestProgress(OaiTargetDto oaiTarget, Instant updated) {
-        writeFullIngestProgress(getFullIngestFileName(oaiTarget), updated);
+    public static synchronized void updateFullIngestProgress(OaiTargetDto oaiTarget, FullIngestProgress progress) {
+        writeFullIngestProgress(getFullIngestFileName(oaiTarget), progress);
     }
 
     /**
@@ -136,23 +147,59 @@ public class HarvestTimeUtil {
         deleteFullIngestProgress(getFullIngestFileName(oaiTarget));
     }
 
-    protected static Instant loadFullIngestProgress(String fileName) {
+    /**
+     * Sets the OAI datestamp of the target after a completed full search ingest.
+     * <p>
+     * The search only returns objects that exist and match the search restrictions now. Deletions, and objects that
+     * stopped matching, before the run are only delivered by the OAI delta import, so an existing datestamp is never
+     * moved forward past them. The datestamp is also kept at least {@code margin} before the run start, so objects the
+     * search index had not caught up with when the run started are fetched by the delta import.
+     *
+     * @return the datestamp the target now has.
+     */
+    public static synchronized String lowerDatestampAfterFullIngest(OaiTargetDto oaiTarget, Instant runStart,
+                                                                     Duration margin) {
+        return lowerDatestampAfterFullIngest(getFileNameFromOaiTarget(oaiTarget), runStart, margin);
+    }
+
+    protected static String lowerDatestampAfterFullIngest(String oaiTargetNameFile, Instant runStart,
+                                                          Duration margin) {
+        Instant datestamp = runStart.minus(margin).truncatedTo(ChronoUnit.SECONDS);
+        if (Files.exists(Paths.get(oaiTargetNameFile))) {
+            try {
+                Instant existing = parseModifiedTimeFromToOffsetDatetime(loadLastHarvestTime(oaiTargetNameFile))
+                        .toInstant();
+                if (existing.isBefore(datestamp)) {
+                    datestamp = existing;
+                }
+            } catch (Exception e) {
+                throw new InternalServiceException("Could not read OAI datestamp from file: " + oaiTargetNameFile, e);
+            }
+        }
+        String value = datestamp.toString();
+        updateDatestampForOaiTarget(oaiTargetNameFile, value);
+        return value;
+    }
+
+    // Line 1 is the xip.updated progress, line 2 the run start
+    protected static FullIngestProgress loadFullIngestProgress(String fileName) {
         Path path = Paths.get(fileName);
         if (!Files.exists(path)) {
             return null;
         }
         try {
-            return Instant.parse(Files.readString(path, UTF8).trim());
-        } catch (IOException | DateTimeParseException e) {
+            List<String> lines = Files.readAllLines(path, UTF8);
+            return new FullIngestProgress(Instant.parse(lines.get(0).trim()), Instant.parse(lines.get(1).trim()));
+        } catch (IOException | DateTimeParseException | IndexOutOfBoundsException e) {
             throw new InternalServiceException("Could not read full ingest progress from file: " + fileName, e);
         }
     }
 
     // Written to a temporary file and moved in place, so a run killed while writing never leaves a partial timestamp
-    protected static void writeFullIngestProgress(String fileName, Instant updated) {
+    protected static void writeFullIngestProgress(String fileName, FullIngestProgress progress) {
         Path tmp = Paths.get(fileName + ".tmp");
         try {
-            Files.writeString(tmp, updated.toString(), UTF8);
+            Files.writeString(tmp, progress.updated() + "\n" + progress.runStart() + "\n", UTF8);
             Files.move(tmp, Paths.get(fileName), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException e) {
             throw new InternalServiceException("Could not write full ingest progress to file: " + fileName, e);

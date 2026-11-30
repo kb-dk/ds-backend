@@ -10,6 +10,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -39,7 +40,10 @@ import org.xml.sax.SAXException;
 public class OaiHarvestClient {
     private static final Logger log = LoggerFactory.getLogger(OaiHarvestClient.class);
     // Shared so the parallel GetRecord calls reuse connections instead of creating a client per record
-    private static final HttpClient HTTP = HttpClient.newBuilder().build();
+    private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(30)).build();
+    // Without a timeout a request the server never answers blocks its thread, and with it the job, forever.
+    // Generous because a ListRecords page from Preservica can take minutes to produce.
+    private static final Duration REQUEST_TIMEOUT = Duration.ofMinutes(10);
 
     private OaiTargetDto oaiTarget = null;
     private boolean completed=false;
@@ -73,6 +77,7 @@ public class OaiHarvestClient {
         try {
             xmlResponse = getHttpResponse(uri, oaiTarget.getUsername(), oaiTarget.getPassword());
         } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             throw new InternalServiceException(e);
         }
 
@@ -255,6 +260,7 @@ public class OaiHarvestClient {
                 .uri(URI.create(uri))
                 .header("User-Agent", "Java 11 HttpClient Bot")
                 .header("Authorization", getBasicAuthenticationHeader(user, password))
+                .timeout(REQUEST_TIMEOUT)
                 .build();
 
         HttpResponse<String> response = null;
@@ -274,7 +280,9 @@ public class OaiHarvestClient {
                 }
 
                 return response.body();
-            } catch (IOException | InterruptedException e) {
+            } catch (IOException e) {
+                // HttpTimeoutException is an IOException, so a timed out request is retried as well.
+                // InterruptedException is not caught: it means the job was cancelled, so no further calls are made.
                 attempt ++;
                 log.error("An error occurred when sending OAI-PMH request: '{}'. Retrying '{}' times, this was the '{}' time an error occurred. Sleeps for 30 seconds before " +
                                 "retrying. The exception thrown was: '{}'",

@@ -7,6 +7,7 @@ import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -54,6 +55,8 @@ import dk.kb.util.webservice.exception.ServiceException;
 
 public class DsDatahandlerFacade {
     private static final Logger log = LoggerFactory.getLogger(DsDatahandlerFacade.class);
+    // How far the Preservica search index may lag behind changes; see HarvestTimeUtil.lowerDatestampAfterFullIngest
+    private static final Duration SEARCH_INDEX_LAG_MARGIN = Duration.ofHours(1);
 
     private static DsStorageClient storageClient;
 
@@ -313,7 +316,10 @@ public class DsDatahandlerFacade {
                                                       "' has no preservicaSearch configuration");
         }
         // Only read here: the job records where it starts, and startJob may still reject the call
-        Instant from = resume ? HarvestTimeUtil.loadFullIngestProgress(oaiTargetDto) : null;
+        HarvestTimeUtil.FullIngestProgress resumed = resume ? HarvestTimeUtil.loadFullIngestProgress(oaiTargetDto) : null;
+        Instant from = resumed == null ? null : resumed.updated();
+        // A resumed run keeps the start of the run it continues, as objects changed before that may not have been seen
+        Instant runStart = resumed == null ? Instant.now() : resumed.runStart();
 
         PreservicaApiClient searchClient = new PreservicaApiClient(search);
         PreservicaSearchPager pager = new PreservicaSearchPager(searchClient, search.getPageSize(), from);
@@ -342,7 +348,8 @@ public class DsDatahandlerFacade {
                 ingester.ingest(page.stream().map(hit -> "oai:io:" + hit.id()).toList());
                 hits += page.size();
                 progress = page.get(page.size() - 1).updated();
-                HarvestTimeUtil.updateFullIngestProgress(oaiTargetDto, progress);
+                HarvestTimeUtil.updateFullIngestProgress(oaiTargetDto,
+                        new HarvestTimeUtil.FullIngestProgress(progress, runStart));
                 log.info("Ingested {}/{} search hits for target '{}', processed={}, notFound={}, last xip.updated={}",
                          hits, pager.getTotalHits(), oaiTargetName, ingester.getProcessed(), ingester.getNotFound(),
                          progress);
@@ -351,13 +358,9 @@ public class DsDatahandlerFacade {
             long objects = hits - pager.getDuplicates();
             StringBuilder message = new StringBuilder("hits=" + objects + ", duplicates=" + pager.getDuplicates() +
                                                       ", notFound=" + ingester.getNotFound());
-            // xip.updated is the OAI datestamp, and objects changed during the run are fetched again when paging
-            // reaches them, so the delta import continues from the last ingested one
-            if (progress != null) {
-                String datestamp = progress.truncatedTo(ChronoUnit.SECONDS).toString();
-                HarvestTimeUtil.updateDatestampForOaiTarget(oaiTargetDto, datestamp);
-                message.append(", OAI datestamp set to ").append(datestamp);
-            }
+            String datestamp = HarvestTimeUtil.lowerDatestampAfterFullIngest(oaiTargetDto, runStart,
+                                                                             SEARCH_INDEX_LAG_MARGIN);
+            message.append(", OAI datestamp set to ").append(datestamp);
             HarvestTimeUtil.deleteFullIngestProgress(oaiTargetDto);
             message.append(", search=").append(searchClient.getSearchCalls())
                    .append(", getRecord=").append(ingester.getGetRecordCalls())
