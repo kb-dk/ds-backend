@@ -16,7 +16,6 @@ import org.slf4j.LoggerFactory;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 /**
  * This class has a single public method to validate that kalturaId values registered on records in storage
@@ -26,9 +25,9 @@ public class KalturaValidationJob {
     static DsKalturaClient kalturaClient = null;
     private static final Logger log = LoggerFactory.getLogger(KalturaValidationJob.class);
     // Origins with streams uploaded to Kaltura
-    static final List<String> ORIGINS = List.of("ds.tv", "ds.radio");
+    private static final List<String> ORIGINS = List.of("ds.tv", "ds.radio");
     // Entries still being processed by Kaltura, or waiting for a moderator. Left alone.
-    static final Set<EntryStatus> SKIPPED_STATUSES =
+    private static final Set<EntryStatus> SKIPPED_STATUSES =
             Set.of(EntryStatus.IMPORT, EntryStatus.PRECONVERT, EntryStatus.PENDING, EntryStatus.MODERATE);
 
     /**
@@ -78,42 +77,42 @@ public class KalturaValidationJob {
         return summary.size();
     }
 
+    /**
+     * Validate all records in one origin, paging through storage by mTime in batches of
+     * {@link DsKalturaClientBase#MAX_BATCH_SIZE}. Each batch's statuses are fetched from Kaltura in one call.
+     *
+     * @param summary Records that are (or would be) cleared or marked with an error are added to this.
+     * @throws InternalServiceException If fetching records from storage or statuses from Kaltura fails, or if
+     *                                  handling a record fails.
+     */
     private static void validateOrigin(DsStorageClient storageClient, String origin, boolean dryRun,
                                        ValidationSummary summary) throws InternalServiceException {
-        long mTimeFromCurrent = 0; //Not a delta job. All records with a kalturaId must be checked every time.
+        long mTimeFrom = 0; //Not a delta job. All records with a kalturaId must be checked every time.
 
         while (true) {
             List<DsRecordMinimalDto> records;
             try {
-                records = fetchStorageRecords(storageClient, origin, mTimeFromCurrent, DsKalturaClientBase.MAX_BATCH_SIZE);
+                records = fetchStorageRecords(storageClient, origin, mTimeFrom, DsKalturaClientBase.MAX_BATCH_SIZE);
             } catch (Exception e) {
                 // Can not fetch more records. Stop validation
-                String errorMessage = "Could not fetch more storage records for origin=" + origin + " from mTime=" + mTimeFromCurrent;
+                String errorMessage = "Could not fetch more storage records for origin=" + origin + " from mTime=" + mTimeFrom;
                 log.error(errorMessage);
                 throw new InternalServiceException(errorMessage, e);
             }
             if (records.isEmpty()) {
                 return;
             }
-            long batchMTimeFrom = mTimeFromCurrent;
-            mTimeFromCurrent = records.get(records.size() - 1).getmTime(); //Storage returns records with mTime after this
 
             List<DsRecordMinimalDto> recordsToValidate = records.stream()
                     .filter(KalturaValidationJob::canValidate)
-                    .collect(Collectors.toList());
-            if (recordsToValidate.isEmpty()) {
-                continue;
-            }
-
-            List<String> kalturaIds = recordsToValidate.stream()
-                    .map(DsRecordMinimalDto::getKalturaId)
-                    .collect(Collectors.toList());
+                    .toList();
             Map<String, EntryStatus> kalturaBatchStatuses;
             try {
-                kalturaBatchStatuses = getEntryStatuses(kalturaIds);
+                kalturaBatchStatuses = getEntryStatuses(
+                        recordsToValidate.stream().map(DsRecordMinimalDto::getKalturaId).toList());
             } catch (Exception e) {
                 String message = "Error fetching Kaltura entry statuses for origin=" + origin +
-                        " batch after mTime=" + batchMTimeFrom;
+                        " batch after mTime=" + mTimeFrom;
                 log.error(message, e);
                 throw new InternalServiceException(message, e);
             }
@@ -122,6 +121,7 @@ public class KalturaValidationJob {
                 validateRecord(storageClient, record.getId(), record.getReferenceId(), record.getKalturaId(),
                         kalturaBatchStatuses.get(record.getKalturaId()), dryRun, summary);
             }
+            mTimeFrom = records.get(records.size() - 1).getmTime(); //Storage returns records with mTime after this
         }
     }
 
@@ -231,6 +231,9 @@ public class KalturaValidationJob {
      * @throws APIException If API error
      */
     static Map<String, EntryStatus> getEntryStatuses(List<String> kalturaEntryIds) throws APIException {
+        if (kalturaEntryIds.isEmpty()) { //A batch with only skipped records must not open a Kaltura session
+            return Map.of();
+        }
         initKalturaClient();
         return kalturaClient.getEntryStatuses(kalturaEntryIds);
     }
