@@ -219,6 +219,10 @@ paths:
         start. A successful run removes the progress and sets the target's OAI datestamp to one hour before the run
         started (the start of the first run for a resumed one), to cover lag in the search index. If the target
         already has an earlier OAI datestamp, that one is kept.
+
+        A record whose OAI GetRecord fails is skipped, and its identifier is listed in the job message. The run fails
+        once more than the target's `maxFailedRecords` have failed. Skipped records are not fetched again by the OAI
+        delta import unless they change, so they must be ingested again separately.
       security:
         - KBOAuth:
             - any
@@ -580,6 +584,13 @@ components:
           format: int32
           description: 'Number of parallel OAI GetRecord calls when records are fetched one at a time.'
           default: 8
+        maxFailedRecords:
+          type: integer
+          format: int32
+          description: |
+            When records are fetched one at a time, the number of records whose GetRecord may fail before the run
+            fails. Failed records are skipped and listed in the job message. 0 fails the run on the first failure.
+          default: 100
         preservicaSearch:
           $ref: '#/components/schemas/PreservicaSearch'
 

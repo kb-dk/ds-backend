@@ -357,6 +357,8 @@ public class ServiceConfig {
             }
             oaiTarget.setFragmentServiceUrl(fragmentServiceUrl);
             oaiTarget.setParallel(serviceConfig.getOptionalValue(prefix + "parallel", Integer.class).orElse(8));
+            oaiTarget.setMaxFailedRecords(
+                    serviceConfig.getOptionalValue(prefix + "maxFailedRecords", Integer.class).orElse(100));
             oaiTarget.setPreservicaSearch(loadPreservicaSearch(prefix + "preservicaSearch."));
 
             oaiTargets.put(name, oaiTarget);

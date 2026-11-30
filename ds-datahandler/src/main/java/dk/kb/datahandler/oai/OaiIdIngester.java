@@ -19,6 +19,10 @@ import java.util.concurrent.atomic.LongAdder;
  * target's {@link OaiResponseFilter}, in the order of the given identifiers. The filter is only called from the
  * calling thread.
  * <p>
+ * A record whose GetRecord fails is skipped and listed in {@link #getFailed()}, so one bad record does not stop the
+ * ingest. Once more than {@code maxFailed} records have failed, the ingest fails, as that points to a problem with the
+ * OAI server rather than with single records. A failure to store a record always fails the ingest.
+ * <p>
  * Not thread safe. Close it to stop the fetch threads.
  */
 public class OaiIdIngester implements AutoCloseable {
@@ -27,13 +31,22 @@ public class OaiIdIngester implements AutoCloseable {
     private final OaiHarvestClient oaiClient;
     private final OaiResponseFilter filter;
     private final ExecutorService executor;
+    private final int maxFailed;
     private int notFound = 0;
+    private final List<String> failed = new ArrayList<>();
     // GetRecord calls, counted on the fetch threads
     private final LongAdder getRecordCalls = new LongAdder();
 
-    public OaiIdIngester(OaiHarvestClient oaiClient, OaiResponseFilter filter, int parallel) {
+    /**
+     * @param maxFailed the number of records whose GetRecord may fail before the ingest fails. 0 fails on the first.
+     */
+    public OaiIdIngester(OaiHarvestClient oaiClient, OaiResponseFilter filter, int parallel, int maxFailed) {
+        if (maxFailed < 0) {
+            throw new IllegalArgumentException("maxFailed must not be negative, was " + maxFailed);
+        }
         this.oaiClient = oaiClient;
         this.filter = filter;
+        this.maxFailed = maxFailed;
         this.executor = Executors.newFixedThreadPool(parallel);
     }
 
@@ -41,8 +54,8 @@ public class OaiIdIngester implements AutoCloseable {
      * Fetch and store the records. Returns when all records have been handled.
      *
      * @param identifiers OAI identifiers, e.g. {@code oai:io:<uuid>} for Preservica.
-     * @throws ServiceException if a record could not be fetched or stored. Records before it in the list may have
-     *                          been stored.
+     * @throws ServiceException if a record could not be stored, or more than {@code maxFailed} records could not be
+     *                          fetched. Records before it in the list may have been stored.
      */
     public void ingest(List<String> identifiers) throws ServiceException {
         List<Future<OaiRecord>> futures = new ArrayList<>(identifiers.size());
@@ -52,7 +65,13 @@ public class OaiIdIngester implements AutoCloseable {
 
         try {
             for (int i = 0; i < futures.size(); i++) {
-                OaiRecord record = futures.get(i).get();
+                OaiRecord record;
+                try {
+                    record = futures.get(i).get();
+                } catch (ExecutionException e) {
+                    skipFailed(identifiers.get(i), e.getCause());
+                    continue;
+                }
                 if (record == null) {
                     notFound++;
                     log.info("OAI record '{}' does not exist, skipping it", identifiers.get(i));
@@ -60,12 +79,6 @@ public class OaiIdIngester implements AutoCloseable {
                 }
                 store(record);
             }
-        } catch (ExecutionException e) {
-            futures.forEach(future -> future.cancel(true));
-            if (e.getCause() instanceof ServiceException serviceException) {
-                throw serviceException;
-            }
-            throw new InternalServiceException("Fetching an OAI record failed", e.getCause());
         } catch (InterruptedException e) {
             futures.forEach(future -> future.cancel(true));
             Thread.currentThread().interrupt();
@@ -74,6 +87,15 @@ public class OaiIdIngester implements AutoCloseable {
             futures.forEach(future -> future.cancel(true));
             throw e;
         }
+    }
+
+    private void skipFailed(String identifier, Throwable cause) {
+        failed.add(identifier);
+        if (failed.size() > maxFailed) {
+            throw new InternalServiceException("More than " + maxFailed + " OAI records could not be fetched, the last " +
+                                               "was '" + identifier + "': " + cause.getMessage(), cause);
+        }
+        log.warn("OAI GetRecord of '{}' failed, skipping it ({} failed so far)", identifier, failed.size(), cause);
     }
 
     private OaiRecord countedGetRecord(String identifier) throws IOException {
@@ -103,6 +125,13 @@ public class OaiIdIngester implements AutoCloseable {
      */
     public int getNotFound() {
         return notFound;
+    }
+
+    /**
+     * @return the identifiers whose GetRecord failed and that were skipped, in the order they were handled.
+     */
+    public List<String> getFailed() {
+        return List.copyOf(failed);
     }
 
     /**

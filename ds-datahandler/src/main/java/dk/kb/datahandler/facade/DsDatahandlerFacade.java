@@ -325,6 +325,10 @@ public class DsDatahandlerFacade {
         PreservicaSearchPager pager = new PreservicaSearchPager(searchClient::search, search.getPageSize(), from);
         OaiHarvestClient oaiClient = new OaiHarvestClient(oaiTargetDto, null);
         OaiResponseFilter filter = createOaiFilter(oaiTargetDto, getDsStorageApiClient());
+        // Before startJob, so invalid config fails the call instead of leaving a RUNNING job that blocks the target.
+        // It starts no threads until the first ingest, so a call rejected by startJob leaks none.
+        OaiIdIngester ingester = new OaiIdIngester(oaiClient, filter, oaiTargetDto.getParallel(),
+                                                   oaiTargetDto.getMaxFailedRecords());
 
         JobDto jobDto = startJob(TypeDto.FULL, CategoryDto.OAI_HARVEST, oaiTargetName,
                                  from == null ? null : from.atOffset(ZoneOffset.UTC), user);
@@ -334,7 +338,7 @@ public class DsDatahandlerFacade {
         // The xip.updated everything up to has been ingested; the next page starts from it
         Instant progress = from;
         long hits = 0;
-        try (OaiIdIngester ingester = new OaiIdIngester(oaiClient, filter, oaiTargetDto.getParallel())) {
+        try (ingester) {
             if (!resume) {
                 // Only after startJob, which rejects the call while a run of this target is going, so its progress
                 // is kept
@@ -350,14 +354,15 @@ public class DsDatahandlerFacade {
                 progress = page.get(page.size() - 1).updated();
                 HarvestTimeUtil.updateFullIngestProgress(oaiTargetDto,
                         new HarvestTimeUtil.FullIngestProgress(progress, runStart));
-                log.info("Ingested {}/{} search hits for target '{}', processed={}, notFound={}, last xip.updated={}",
-                         hits, pager.getTotalHits(), oaiTargetName, ingester.getProcessed(), ingester.getNotFound(),
-                         progress);
+                log.info("Ingested {}/{} search hits for target '{}', processed={}, notFound={}, failed={}, " +
+                         "last xip.updated={}", hits, pager.getTotalHits(), oaiTargetName, ingester.getProcessed(),
+                         ingester.getNotFound(), ingester.getFailed().size(), progress);
             }
 
             long objects = hits - pager.getDuplicates();
             StringBuilder message = new StringBuilder("hits=" + objects + ", duplicates=" + pager.getDuplicates() +
-                                                      ", notFound=" + ingester.getNotFound());
+                                                      ", notFound=" + ingester.getNotFound() +
+                                                      ", failed=" + ingester.getFailed().size());
             String datestamp = HarvestTimeUtil.lowerDatestampAfterFullIngest(oaiTargetDto, runStart,
                                                                              SEARCH_INDEX_LAG_MARGIN);
             message.append(", OAI datestamp set to ").append(datestamp);
@@ -366,6 +371,7 @@ public class DsDatahandlerFacade {
                    .append(", getRecord=").append(ingester.getGetRecordCalls())
                    .append(", storage=").append(ingester.getStorageCalls())
                    .append(", logins/refreshes=").append(searchClient.getAuthCalls());
+            message.append(failedIdentifiers(ingester));
             updateJob(jobDto, JobStatusDto.COMPLETED, message.toString(), OffsetDateTime.now(ZoneOffset.UTC),
                       ingester.getProcessed(), null);
             log.info("Preservica search ingest of target '{}' completed: {}", oaiTargetName, message);
@@ -375,12 +381,18 @@ public class DsDatahandlerFacade {
                           (progress == null ? "the start" : progress);
             log.error("Preservica search ingest of target '{}' failed, jobId '{}'. {}",
                       oaiTargetName, jobDto.getId(), hint, e);
-            updateJob(jobDto, JobStatusDto.FAILED, e.getMessage() + " " + hint,
+            // A resume does not fetch the records skipped on pages before the failure again, so they are listed too
+            updateJob(jobDto, JobStatusDto.FAILED, e.getMessage() + " " + hint + failedIdentifiers(ingester),
                       OffsetDateTime.now(ZoneOffset.UTC), filter.getProcessed(),
                       progress == null ? null : progress.atOffset(ZoneOffset.UTC));
             throw new InternalServiceException("Preservica search ingest of target '" + oaiTargetName +
                     "' failed, jobId: " + jobDto.getId() + ". " + hint, e);
         }
+    }
+
+    // Listed in the job message so they can be ingested again: the delta import only fetches them if they change
+    private static String failedIdentifiers(OaiIdIngester ingester) {
+        return ingester.getFailed().isEmpty() ? "" : ". Failed identifiers: " + String.join(",", ingester.getFailed());
     }
 
     /**

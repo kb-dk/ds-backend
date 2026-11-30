@@ -23,6 +23,8 @@ oaiTargets:
     filter: dr
     # Number of parallel OAI GetRecord calls, used by /preservica/import
     #parallel: 8
+    # Number of records whose GetRecord may fail, and are skipped, before /preservica/import fails
+    #maxFailedRecords: 100
     # Optional Preservica Content API search, used by /preservica/import to list the records
     #preservicaSearch:
     #  apiUrl: https://XXXXXXXXX.statsbiblioteket.dk

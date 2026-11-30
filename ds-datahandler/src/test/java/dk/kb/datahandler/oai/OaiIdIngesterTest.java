@@ -56,7 +56,7 @@ public class OaiIdIngesterTest {
         RecordingFilter filter = new RecordingFilter();
         List<String> identifiers = identifiers(50);
 
-        try (OaiIdIngester ingester = new OaiIdIngester(client(OaiIdIngesterTest::record), filter, 4)) {
+        try (OaiIdIngester ingester = new OaiIdIngester(client(OaiIdIngesterTest::record), filter, 4, 0)) {
             ingester.ingest(identifiers);
 
             assertEquals(identifiers.size(), ingester.getProcessed());
@@ -71,7 +71,7 @@ public class OaiIdIngesterTest {
         RecordingFilter filter = new RecordingFilter();
 
         try (OaiIdIngester ingester = new OaiIdIngester(
-                client(identifier -> identifier.equals("oai:io:1") ? null : record(identifier)), filter, 2)) {
+                client(identifier -> identifier.equals("oai:io:1") ? null : record(identifier)), filter, 2, 0)) {
             ingester.ingest(identifiers(3));
             ingester.ingest(identifiers(2));
 
@@ -82,36 +82,72 @@ public class OaiIdIngesterTest {
         assertEquals(List.of("oai:io:0", "oai:io:2", "oai:io:0"), filter.stored);
     }
 
-    @Test
-    public void ingest_whenFetchFails_thenThrowsAfterStoringEarlierRecords() {
-        RecordingFilter filter = new RecordingFilter();
-        OaiHarvestClient fetcher = client(identifier -> {
-            if (identifier.equals("oai:io:3")) {
+    private static OaiHarvestClient failingOn(String... failing) {
+        List<String> failingIds = List.of(failing);
+        return client(identifier -> {
+            if (failingIds.contains(identifier)) {
                 throw new IOException("Server unavailable");
             }
             return record(identifier);
         });
-
-        try (OaiIdIngester ingester = new OaiIdIngester(fetcher, filter, 2)) {
-            InternalServiceException e = assertThrows(InternalServiceException.class,
-                                                      () -> ingester.ingest(identifiers(10)));
-            assertEquals(IOException.class, e.getCause().getClass());
-            // Later fetches may have been cancelled, but the ones up to the failing record ran
-            assertTrue(ingester.getGetRecordCalls() >= 4, "calls: " + ingester.getGetRecordCalls());
-        }
-        assertEquals(List.of("oai:io:0", "oai:io:1", "oai:io:2"), filter.stored);
     }
 
     @Test
-    public void ingest_whenFetchThrowsServiceException_thenRethrownAsIs() {
+    public void ingest_whenFetchFailsWithinLimit_thenSkippedAndListed() {
+        RecordingFilter filter = new RecordingFilter();
+
+        try (OaiIdIngester ingester = new OaiIdIngester(failingOn("oai:io:1", "oai:io:3"), filter, 2, 2)) {
+            ingester.ingest(identifiers(5));
+
+            assertEquals(List.of("oai:io:1", "oai:io:3"), ingester.getFailed());
+            assertEquals(3, ingester.getProcessed());
+            assertEquals(5, ingester.getGetRecordCalls());
+        }
+        assertEquals(List.of("oai:io:0", "oai:io:2", "oai:io:4"), filter.stored);
+    }
+
+    @Test
+    public void ingest_whenFetchFailuresExceedLimit_thenThrowsAfterStoringEarlierRecords() {
+        RecordingFilter filter = new RecordingFilter();
+
+        try (OaiIdIngester ingester = new OaiIdIngester(failingOn("oai:io:1", "oai:io:3"), filter, 2, 1)) {
+            InternalServiceException e = assertThrows(InternalServiceException.class,
+                                                      () -> ingester.ingest(identifiers(10)));
+            assertEquals(IOException.class, e.getCause().getClass());
+            assertTrue(e.getMessage().contains("oai:io:3"), e.getMessage());
+            assertEquals(List.of("oai:io:1", "oai:io:3"), ingester.getFailed());
+        }
+        assertEquals(List.of("oai:io:0", "oai:io:2"), filter.stored);
+    }
+
+    @Test
+    public void ingest_whenLimitIsZero_thenFirstFailureThrows() {
         RecordingFilter filter = new RecordingFilter();
 
         try (OaiIdIngester ingester = new OaiIdIngester(client(identifier -> {
             throw new InternalServiceException("OAI GetRecord failed");
-        }), filter, 2)) {
+        }), filter, 2, 0)) {
             InternalServiceException e = assertThrows(InternalServiceException.class,
                                                       () -> ingester.ingest(identifiers(1)));
-            assertEquals("OAI GetRecord failed", e.getMessage());
+            assertEquals("OAI GetRecord failed", e.getCause().getMessage());
+        }
+        assertTrue(filter.stored.isEmpty());
+    }
+
+    @Test
+    public void ingest_whenStoreFails_thenThrowsRegardlessOfLimit() {
+        RecordingFilter filter = new RecordingFilter() {
+            @Override
+            public void addToStorage(OaiResponse response) {
+                throw new InternalServiceException("ds-storage unavailable");
+            }
+        };
+
+        try (OaiIdIngester ingester = new OaiIdIngester(client(OaiIdIngesterTest::record), filter, 2, 100)) {
+            InternalServiceException e = assertThrows(InternalServiceException.class,
+                                                      () -> ingester.ingest(identifiers(3)));
+            assertEquals("ds-storage unavailable", e.getMessage());
+            assertTrue(ingester.getFailed().isEmpty());
         }
     }
 }
