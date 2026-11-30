@@ -27,22 +27,23 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 public class PreservicaApiClientTest {
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    private static final String SEARCH_RESPONSE = """
+    private static final String SEARCH_RESPONSE_TEMPLATE = """
             {"success":true,"value":{"totalHits":2,
-              "objectIds":["sdb:IO|aaaa","sdb:IO|bbbb"],
+              "objectIds":["sdb:IO|aaaa","sdb:%s|bbbb"],
               "metadata":[[{"name":"xip.updated","value":1532076564174}],[{"name":"xip.updated","value":1532076564177}]]}}""";
 
     private static final String QUERY = """
             {"fields": [
               {"name": "xip.document_type", "values": ["IO"]},
               {"name": "pbcore.PBformatmedia", "values": ["Moving Image", "Sound"]}
-            ], "q": "ignored", "sort": [{"sortFields": ["xip.title"], "sortOrder": "desc"}]}""";
+            ]}""";
 
     private HttpServer server;
     private final List<String> calls = new CopyOnWriteArrayList<>();
     private final AtomicInteger tokenCounter = new AtomicInteger();
     private volatile int validForMinutes = 15;
     private volatile String rejectedToken = null;
+    private volatile String secondHitType = "IO";
 
     @BeforeEach
     public void startServer() throws IOException {
@@ -62,7 +63,7 @@ public class PreservicaApiClientTest {
                 respond(exchange, 401, "");
                 return;
             }
-            respond(exchange, 200, SEARCH_RESPONSE);
+            respond(exchange, 200, SEARCH_RESPONSE_TEMPLATE.formatted(secondHitType));
         });
         server.start();
     }
@@ -104,7 +105,14 @@ public class PreservicaApiClientTest {
         assertEquals(2, result.totalHits());
         assertEquals(new PreservicaApiClient.Hit("aaaa", Instant.ofEpochMilli(1532076564174L)), result.hits().get(0));
         assertEquals("bbbb", result.hits().get(1).id());
+        assertEquals("oai:io:bbbb", result.hits().get(1).oaiIdentifier());
         assertEquals(List.of("login", "search:t1"), calls);
+    }
+
+    @Test
+    public void search_whenHitIsNotInformationObject_thenInternalError() {
+        secondHitType = "SO";
+        assertThrows(InternalServiceException.class, () -> client().search(null, 10));
     }
 
     @Test
@@ -164,6 +172,16 @@ public class PreservicaApiClientTest {
         search.setQuery("{\"fields\": [");
         assertThrows(InternalServiceException.class, () -> new PreservicaApiClient(search));
         search.setQuery("[]");
+        assertThrows(InternalServiceException.class, () -> new PreservicaApiClient(search));
+    }
+
+    @Test
+    public void constructor_whenQueryHasQOrSort_thenInternalError() {
+        PreservicaSearchDto search = new PreservicaSearchDto();
+        search.setApiUrl("http://localhost");
+        search.setQuery("{\"q\": \"x\"}");
+        assertThrows(InternalServiceException.class, () -> new PreservicaApiClient(search));
+        search.setQuery("{\"sort\": []}");
         assertThrows(InternalServiceException.class, () -> new PreservicaApiClient(search));
     }
 }

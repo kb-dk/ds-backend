@@ -345,7 +345,7 @@ public class DsDatahandlerFacade {
                 if (page.isEmpty()) {
                     break;
                 }
-                ingester.ingest(page.stream().map(hit -> "oai:io:" + hit.id()).toList());
+                ingester.ingest(page.stream().map(PreservicaApiClient.Hit::oaiIdentifier).toList());
                 hits += page.size();
                 progress = page.get(page.size() - 1).updated();
                 HarvestTimeUtil.updateFullIngestProgress(oaiTargetDto,

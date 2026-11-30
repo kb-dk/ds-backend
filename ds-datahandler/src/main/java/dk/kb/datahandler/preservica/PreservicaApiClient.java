@@ -40,11 +40,19 @@ public class PreservicaApiClient {
     private static final Duration REFRESH_MARGIN = Duration.ofMinutes(1);
     // The field the search is sorted and ranged on. It is the OAI datestamp, so paging follows the OAI delta clock
     private static final String PAGING_FIELD = "xip.updated";
+    // Search hits are entity references; only information objects are delivered by OAI as oai:io:<id>
+    private static final String INFORMATION_OBJECT_REF = "sdb:IO|";
 
     /**
      * A search hit: the information object id and its {@code xip.updated}.
      */
     public record Hit(String id, Instant updated) {
+        /**
+         * @return the OAI identifier of the information object, as used by OAI GetRecord.
+         */
+        public String oaiIdentifier() {
+            return "oai:io:" + id;
+        }
     }
 
     /**
@@ -122,14 +130,21 @@ public class PreservicaApiClient {
     }
 
     private static ObjectNode parseQuery(String query) {
+        JsonNode node;
         try {
-            if (JSON.readTree(query) instanceof ObjectNode node) {
-                return node;
-            }
+            node = JSON.readTree(query);
         } catch (IOException e) {
             throw new InternalServiceException("The configured Preservica search query is not valid JSON: " + query, e);
         }
-        throw new InternalServiceException("The configured Preservica search query is not a JSON object: " + query);
+        if (!(node instanceof ObjectNode object)) {
+            throw new InternalServiceException("The configured Preservica search query is not a JSON object: " + query);
+        }
+        // Paging sets both, so a configured value would silently be replaced and the run cover other records
+        if (object.has("q") || object.has("sort")) {
+            throw new InternalServiceException("The configured Preservica search query must not contain 'q' or " +
+                                               "'sort', they are set by the paging on " + PAGING_FIELD + ": " + query);
+        }
+        return object;
     }
 
     private static SearchResult parseSearchResponse(String body) {
@@ -142,7 +157,13 @@ public class PreservicaApiClient {
             JsonNode objectIds = value.path("objectIds");
             List<Hit> hits = new ArrayList<>();
             for (int i = 0; i < objectIds.size(); i++) {
-                String id = objectIds.get(i).asText().replaceFirst("^sdb:[A-Z]+\\|", "");
+                String ref = objectIds.get(i).asText();
+                // Otherwise it would be fetched as an information object and silently counted as not found
+                if (!ref.startsWith(INFORMATION_OBJECT_REF)) {
+                    throw new InternalServiceException("Search hit '" + ref + "' is not an information object. " +
+                            "Restrict the configured search query to xip.document_type IO");
+                }
+                String id = ref.substring(INFORMATION_OBJECT_REF.length());
                 hits.add(new Hit(id, extractUpdated(id, value.path("metadata").path(i))));
             }
             return new SearchResult(hits, value.path("totalHits").asLong());

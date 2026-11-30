@@ -602,8 +602,9 @@ components:
           type: string
           description: |
             Preservica search expression as JSON, see the search endpoint of the Preservica Content API.
-            `q` and `sort` are set by the harvester, which pages on `xip.updated`. All other keys, e.g. `fields`, are
-            sent as configured.
+            It must not contain `q` or `sort`, which are set by the harvester as it pages on `xip.updated`. All other
+            keys, e.g. `fields`, are sent as configured. The search must only return information objects (restrict
+            `xip.document_type` to `IO`); any other hit fails the run.
           example: '{"fields":[{"name":"xip.document_type","values":["IO"]},{"name":"xip.security_descriptor","values":["pligtafleveringRadioTvOpenProgram"]},{"name":"pbcore.PBchannel","values":["dr*"]},{"name":"pbcore.PBformatmedia","values":["Moving Image","Sound"]}]}'
         pageSize:
           type: integer

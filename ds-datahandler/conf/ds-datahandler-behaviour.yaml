@@ -28,7 +28,8 @@ oaiTargets:
     #  apiUrl: https://XXXXXXXXX.statsbiblioteket.dk
     #  user: XXXXXXXXX
     #  password: XXXXXXXXX
-    #  # Preservica search expression as JSON. q and sort are set by the harvester, which pages on xip.updated.
+    #  # Preservica search expression as JSON, without q and sort: the harvester sets them as it pages on xip.updated.
+    #  # It must only return information objects (xip.document_type IO).
     #  # The security descriptor matches what the OAI endpoint delivers; trashed objects are tagged 'deleted'.
     #  query: >-
     #    {"fields": [
