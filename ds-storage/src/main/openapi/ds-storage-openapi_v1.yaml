@@ -1062,7 +1062,7 @@ components:
         | ERROR_KALTURA_SCAN   |  Kaltura entry has status SCAN_FAILURE or INFECTED. The virus scan of the stream failed       |
 
         The ERROR_KALTURA_* markers are set by the datahandler Kaltura validation job. The Kaltura entry is kept. To retry
-        the upload, first delete the entry in Kaltura, then clear the kaltura_id. Otherwise the upload links the failed
+        the upload, first delete the entry in Kaltura, then clear the kalturaId. Otherwise the upload links the failed
         entry again.
       enum:
         - ERROR_API

@@ -1,7 +1,7 @@
 package dk.kb.datahandler.kaltura;
 
 /**
- * Counts the records whose kaltura_id was cleared or marked with an error by {@link KalturaValidationJob} (or would
+ * Counts the records whose kalturaId was cleared or marked with an error by {@link KalturaValidationJob} (or would
  * be in a dry run), split by the reason. Also counts the entries that had to be confirmed with a media.get fallback
  * lookup. Each record is logged by the job when it is handled, so only the counts are kept here.
  */
@@ -53,7 +53,7 @@ class ValidationSummary {
 
     @Override
     public String toString() {
-        return "kaltura_id on " + size() + " records: " + notFound + " not found in Kaltura, " + noContent +
+        return "kalturaId on " + size() + " records: " + notFound + " not found in Kaltura, " + noContent +
                 " with no content, " + markedError + " in Kaltura error state. Skipped: " + skipped +
                 ". Confirmed with media.get: " + fallbackLookups;
     }

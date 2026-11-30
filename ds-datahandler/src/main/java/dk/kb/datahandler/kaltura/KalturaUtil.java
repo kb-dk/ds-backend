@@ -50,7 +50,7 @@ public class KalturaUtil {
     }
 
     /**
-     * Map a Kaltura entry status to the error marker stored as kaltura_id for the record.
+     * Map a Kaltura entry status to the error marker stored as kalturaId for the record.
      *
      * @param status Status of the Kaltura entry.
      * Entries are not rejected manually in Kaltura, so BLOCKED is assumed to always mean that Kaltura rejected the

@@ -787,7 +787,7 @@ class KalturaValidationUnitTest {
     @Test
     void testValidateRecord_whenNoContentDeleteFails_thenKalturaIdIsNotCleared() throws Exception {
         // Arrange
-        // Clearing kaltura_id after a failed delete would leave the entry in Kaltura with no record pointing at it.
+        // Clearing kalturaId after a failed delete would leave the entry in Kaltura with no record pointing at it.
         ValidationSummary summary = new ValidationSummary();
         APIException permissionError = new APIException("No permission");
         permissionError.setCode("SERVICE_FORBIDDEN");

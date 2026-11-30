@@ -9,11 +9,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- `/kaltura/validate` checks the kaltura_ids of `ds.tv` and `ds.radio` records against Kaltura. Entries still
+- `/kaltura/validate` checks the kalturaIds of `ds.tv` and `ds.radio` records against Kaltura. Entries still
   being processed (`IMPORT`, `PRECONVERT`, `PENDING`) or waiting for moderation are skipped. Entries that Kaltura
-  failed or rejected are kept and the kaltura_id is marked `ERROR_KALTURA_TRANSCODING`, `ERROR_KALTURA_IMPORT`,
+  failed or rejected are kept and the kalturaId is marked `ERROR_KALTURA_TRANSCODING`, `ERROR_KALTURA_IMPORT`,
   `ERROR_KALTURA_BLOCKED` or `ERROR_KALTURA_SCAN`. To retry a marked record, delete the entry in Kaltura, then
-  clear the kaltura_id. `NO_CONTENT` entries are deleted and their kaltura_id cleared, as are kaltura_ids not
+  clear the kalturaId. `NO_CONTENT` entries are deleted and their kalturaId cleared, as are kalturaIds not
   found in Kaltura. Records without a referenceId are skipped. Supports `dryRun`, which is not recorded in the job log.
   Solr is not reindexed by the job; changed records are picked up by the next delta index, after which cleared
   records are uploaded again by `/kaltura/deltaupload`.

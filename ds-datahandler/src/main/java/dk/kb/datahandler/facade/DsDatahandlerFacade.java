@@ -229,17 +229,17 @@ public class DsDatahandlerFacade {
     }
 
     /**
-     * Start job that validates that kaltura_id values registered on records in ds-storage still point to a
+     * Start job that validates that kalturaId values registered on records in ds-storage still point to a
      * Kaltura entry with status READY.
-     * This is not a delta job, so all records with a kaltura_id are (re)checked on every run.
+     * This is not a delta job, so all records with a kalturaId are (re)checked on every run.
      * Upload error markers (ERROR_*, e.g. ERROR_FILE_MISSING) are skipped.
      * Entries in status IMPORT, PRECONVERT, PENDING or MODERATE are skipped.
      * Entries in status ERROR_CONVERTING, ERROR_IMPORTING, BLOCKED, SCAN_FAILURE or INFECTED are kept, and the
-     * kaltura_id is set to ERROR_KALTURA_TRANSCODING, ERROR_KALTURA_IMPORT, ERROR_KALTURA_BLOCKED or
-     * ERROR_KALTURA_SCAN. To retry such a record, delete the entry in Kaltura first and then clear the kaltura_id,
+     * kalturaId is set to ERROR_KALTURA_TRANSCODING, ERROR_KALTURA_IMPORT, ERROR_KALTURA_BLOCKED or
+     * ERROR_KALTURA_SCAN. To retry such a record, delete the entry in Kaltura first and then clear the kalturaId,
      * otherwise kalturaDeltaUpload links the failed entry again.
-     * Entries in status NO_CONTENT are deleted and the kaltura_id is cleared. A kaltura_id not found in Kaltura is
-     * cleared. A cleared kaltura_id makes the record eligible for kalturaDeltaUpload again.
+     * Entries in status NO_CONTENT are deleted and the kalturaId is cleared. A kalturaId not found in Kaltura is
+     * cleared. A cleared kalturaId makes the record eligible for kalturaDeltaUpload again.
      * No solr index job is started. Changed records get a new mTime and are picked up by the next solr delta index.
      * The job can not be started while a kaltura upload job is running, and blocks kaltura upload while it runs.
      *

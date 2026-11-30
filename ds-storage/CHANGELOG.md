@@ -15,7 +15,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- `/record/updateKalturaId` with a blank kalturaId clears the kaltura_id. `DsStorageClient.updateKalturaIdForRecord(referenceId, null)` sends it blank.
+- `/record/updateKalturaId` with a blank kalturaId clears the kalturaId. `DsStorageClient.updateKalturaIdForRecord(referenceId, null)` sends it blank.
 
 ## [9.0.0](https://github.com/kb-dk/ds-backend/releases/tag/v9.0.0) - 2026-11-13
 
