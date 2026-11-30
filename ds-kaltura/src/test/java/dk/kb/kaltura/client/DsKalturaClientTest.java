@@ -12,7 +12,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class DsKalturaClientEntryStatusesTest {
+class DsKalturaClientTest {
 
     @Test
     void getEntryStatuses_thenFiltersOnIdsWithPageSizeOfBatch() throws Exception {
@@ -45,7 +45,7 @@ class DsKalturaClientEntryStatusesTest {
     }
 
     @Test
-    void getEntryStatuses_whenMoreIdsThanBatchSize_thenThrows() throws Exception {
+    void getEntryStatuses_whenMoreIdsThanBatchSize_thenThrowsIllegalArgumentException() throws Exception {
         // Arrange
         EntryStatusStubKalturaClient client = new EntryStatusStubKalturaClient(Map.of());
         List<String> ids = Collections.nCopies(client.getBatchSize() + 1, "0_a");
@@ -91,12 +91,47 @@ class DsKalturaClientEntryStatusesTest {
     }
 
     @Test
-    void getEntryStatus_whenOtherApiError_thenThrows() throws Exception {
+    void getEntryStatus_whenOtherApiError_thenThrowsAPIException() throws Exception {
         // Arrange
         EntryStatusStubKalturaClient client = new EntryStatusStubKalturaClient(Map.of());
         client.setGetError(new APIException(APIException.FailureStep.OnResponse, "Service unavailable", "SERVICE_UNAVAILABLE"));
 
         // Act and Assert
         assertThrows(APIException.class, () -> client.getEntryStatus("0_a"));
+    }
+
+    @Test
+    void deleteEntry_whenKalturaDeletes_thenDoesNotThrow() throws Exception {
+        // Arrange
+        EntryStatusStubKalturaClient client = new EntryStatusStubKalturaClient(Map.of());
+
+        // Act and Assert
+        assertDoesNotThrow(() -> client.deleteEntry("0_a"));
+    }
+
+    @Test
+    void deleteEntry_whenEntryNotFound_thenCountsAsDeleted() throws Exception {
+        // Arrange
+        EntryStatusStubKalturaClient client = new EntryStatusStubKalturaClient(Map.of());
+        client.setDeleteError(new APIException(APIException.FailureStep.OnResponse, "Entry id not found",
+                DsKalturaClient.ENTRY_ID_NOT_FOUND));
+
+        // Act and Assert
+        assertDoesNotThrow(() -> client.deleteEntry("0_a"));
+    }
+
+    @Test
+    void deleteEntry_whenOtherApiError_thenThrowsAPIException() throws Exception {
+        // Arrange
+        EntryStatusStubKalturaClient client = new EntryStatusStubKalturaClient(Map.of());
+        APIException forbidden = new APIException(APIException.FailureStep.OnResponse, "No permission",
+                "SERVICE_FORBIDDEN");
+        client.setDeleteError(forbidden);
+
+        // Act
+        APIException thrown = assertThrows(APIException.class, () -> client.deleteEntry("0_a"));
+
+        // Assert
+        assertSame(forbidden, thrown);
     }
 }
