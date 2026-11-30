@@ -2,7 +2,13 @@
 # Sets up Graylog for the local stack, creating only what does not exist yet:
 #   - an OpenTelemetry (gRPC) input on port 4317 (plaintext, no TLS)
 #   - one stream per service, routed on the OpenTelemetry service.name
-# Run once per `docker compose up` by the graylog-init service in docker-graylog.yml.
+#
+# Usage: init-graylog.sh [service ...]
+#   Each argument is a service name (its OpenTelemetry service.name) that gets its own stream,
+#   e.g. init-graylog.sh bff ds-storage. Without arguments, only the input is created.
+#
+# Run once per `docker compose up` by the graylog-init service in docker-graylog.yml, which
+# passes the service names in its command.
 # Inputs and streams are stored in MongoDB, so they are only created on the first run.
 set -eu
 
@@ -90,4 +96,11 @@ create_service_stream() {
 
 wait_for_api
 create_otel_input
-create_service_stream bff
+
+if [ "$#" -eq 0 ]; then
+  echo "No services given, no streams created."
+fi
+
+for service in "$@"; do
+  create_service_stream "$service"
+done
