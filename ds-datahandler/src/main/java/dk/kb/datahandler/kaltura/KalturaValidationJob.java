@@ -73,7 +73,7 @@ public class KalturaValidationJob {
             }
         } finally {
             // Also log on failure, so the counts handled before the error are visible
-            summary.logSummary(dryRun);
+            log.info("Kaltura validation summary. {} {}", dryRun ? "DRY RUN: would change" : "Changed", summary);
         }
         return summary.size();
     }
