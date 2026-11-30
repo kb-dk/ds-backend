@@ -1,0 +1,93 @@
+#!/bin/sh
+# Sets up Graylog for the local stack, creating only what does not exist yet:
+#   - an OpenTelemetry (gRPC) input on port 4317 (plaintext, no TLS)
+#   - one stream per service, routed on the OpenTelemetry service.name
+# Run once per `docker compose up` by the graylog-init service in docker-graylog.yml.
+# Inputs and streams are stored in MongoDB, so they are only created on the first run.
+set -eu
+
+GRAYLOG_URL="${GRAYLOG_URL:-http://graylog:9000}"
+GRAYLOG_AUTH="${GRAYLOG_AUTH:-admin:admin}"
+OTEL_INPUT_TYPE="org.graylog.inputs.otel.OTelGrpcInput"
+# Field the OpenTelemetry input stores the resource attribute service.name in
+SERVICE_NAME_FIELD="otel_resource_attributes_service_name"
+
+api() {
+  curl -sS -u "$GRAYLOG_AUTH" -H 'Accept: application/json' -H 'X-Requested-By: graylog-init' "$@"
+}
+
+wait_for_api() {
+  echo "Waiting for the Graylog API at $GRAYLOG_URL ..."
+  i=0
+  until api -o /dev/null -f "$GRAYLOG_URL/api/system/inputs" 2>/dev/null; do
+    i=$((i + 1))
+    if [ "$i" -ge 120 ]; then
+      echo "Graylog API not ready after 10 minutes, giving up." >&2
+      exit 1
+    fi
+    sleep 5
+  done
+}
+
+create_otel_input() {
+  if api "$GRAYLOG_URL/api/system/inputs" | grep -q "\"$OTEL_INPUT_TYPE\""; then
+    echo "OpenTelemetry (gRPC) input already exists."
+    return
+  fi
+  echo "Creating OpenTelemetry (gRPC) input on port 4317 (plaintext, no TLS) ..."
+  api -f -o /dev/null -X POST -H 'Content-Type: application/json' "$GRAYLOG_URL/api/system/inputs" -d '{
+    "title": "OpenTelemetry (gRPC)",
+    "type": "'"$OTEL_INPUT_TYPE"'",
+    "global": true,
+    "configuration": {
+      "bind_address": "0.0.0.0",
+      "port": 4317,
+      "insecure": true,
+      "max_inbound_msg_size": 4194304
+    }
+  }'
+  echo "Input created."
+}
+
+default_index_set_id() {
+  api -f "$GRAYLOG_URL/api/system/indices/index_sets" \
+    | tr ',{' '\n\n' \
+    | awk -F'"' '/^"id":/ { id = $4 } /^"default":true/ { print id; exit }'
+}
+
+# Creates a stream named after the service, holding the messages whose service.name matches.
+# Matches are removed from the Default Stream, so each service's logs are kept apart.
+create_service_stream() {
+  service="$1"
+  if api "$GRAYLOG_URL/api/streams" | grep -q "\"title\":\"$service\""; then
+    echo "Stream '$service' already exists."
+    return
+  fi
+  index_set_id="$(default_index_set_id)"
+  if [ -z "$index_set_id" ]; then
+    echo "Could not find the default index set, cannot create stream '$service'." >&2
+    exit 1
+  fi
+  echo "Creating stream '$service' ($SERVICE_NAME_FIELD = $service) ..."
+  stream_id="$(api -f -X POST -H 'Content-Type: application/json' "$GRAYLOG_URL/api/streams" -d '{
+    "title": "'"$service"'",
+    "description": "Logs from the '"$service"' service (OpenTelemetry service.name = '"$service"')",
+    "matching_type": "AND",
+    "remove_matches_from_default_stream": true,
+    "index_set_id": "'"$index_set_id"'",
+    "rules": [
+      { "field": "'"$SERVICE_NAME_FIELD"'", "type": 1, "value": "'"$service"'", "inverted": false }
+    ]
+  }' | sed -n 's/.*"stream_id":"\([^"]*\)".*/\1/p')"
+  if [ -z "$stream_id" ]; then
+    echo "Creating stream '$service' failed." >&2
+    exit 1
+  fi
+  # New streams are created paused; start it so it receives messages.
+  api -f -o /dev/null -X POST "$GRAYLOG_URL/api/streams/$stream_id/resume"
+  echo "Stream '$service' created and started."
+}
+
+wait_for_api
+create_otel_input
+create_service_stream bff
