@@ -292,7 +292,19 @@ public class DsDatahandlerFacadeTest extends TestcontainersUtil {
   @Test
   public void kalturaValidate_whenKalturaUploadJobIsRunning_thenThrowInvalidArgumentServiceException() {
     // Arrange
-    createRunningJob(TypeDto.DELTA, CategoryDto.KALTURA_UPLOAD);
+    JobDto jobDto = new JobDto();
+    jobDto.setType(TypeDto.DELTA);
+    jobDto.category(CategoryDto.KALTURA_UPLOAD);
+    jobDto.setSource(null);
+    jobDto.setCreatedBy("Unit test user");
+    jobDto.setJobStatus(JobStatusDto.RUNNING);
+    jobDto.setStartTime(OffsetDateTime.now(ZoneOffset.UTC));
+
+    BaseModuleStorage.performStorageAction("Create job for kaltura upload test", JobStorage.class,
+        storage -> {
+          ((JobStorage) storage).createJob(jobDto);
+          return null;
+        });
 
     // Act/Assert
     Exception exception = Assertions.assertThrows(InvalidArgumentServiceException.class,
@@ -323,28 +335,24 @@ public class DsDatahandlerFacadeTest extends TestcontainersUtil {
   @Test
   public void kalturaDeltaUpload_whenKalturaValidationJobIsRunning_thenThrowInvalidArgumentServiceException() {
     // Arrange
-    createRunningJob(TypeDto.FULL, CategoryDto.KALTURA_VALIDATION);
+    JobDto jobDto = new JobDto();
+    jobDto.setType(TypeDto.FULL);
+    jobDto.category(CategoryDto.KALTURA_VALIDATION);
+    jobDto.setSource(null);
+    jobDto.setCreatedBy("Unit test user");
+    jobDto.setJobStatus(JobStatusDto.RUNNING);
+    jobDto.setStartTime(OffsetDateTime.now(ZoneOffset.UTC));
+
+    BaseModuleStorage.performStorageAction("Create job for kaltura validation test", JobStorage.class,
+        storage -> {
+          ((JobStorage) storage).createJob(jobDto);
+          return null;
+        });
 
     // Act/Assert
     Exception exception = Assertions.assertThrows(InvalidArgumentServiceException.class,
         () -> DsDatahandlerFacade.kalturaDeltaUpload());
 
     assertEquals("Cannot start kaltura upload job while a/an kaltura validation job is running", exception.getMessage());
-  }
-
-  private static void createRunningJob(TypeDto type, CategoryDto category) {
-    JobDto jobDto = new JobDto();
-    jobDto.setType(type);
-    jobDto.category(category);
-    jobDto.setSource(null);
-    jobDto.setCreatedBy("Unit test user");
-    jobDto.setJobStatus(JobStatusDto.RUNNING);
-    jobDto.setStartTime(OffsetDateTime.now(ZoneOffset.UTC));
-
-    BaseModuleStorage.performStorageAction("Create running " + category + " job for test", JobStorage.class,
-        storage -> {
-          ((JobStorage) storage).createJob(jobDto);
-          return null;
-        });
   }
 }

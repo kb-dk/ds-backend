@@ -53,12 +53,6 @@ public class KalturaUtil {
      * Map a Kaltura entry status to the error marker stored as kaltura_id for the record.
      *
      * @param status Status of the Kaltura entry.
-     * <ul>
-     * <li>ERROR_CONVERTING: ERROR_KALTURA_TRANSCODING</li>
-     * <li>ERROR_IMPORTING: ERROR_KALTURA_IMPORT</li>
-     * <li>BLOCKED: ERROR_KALTURA_BLOCKED</li>
-     * <li>SCAN_FAILURE, INFECTED: ERROR_KALTURA_SCAN</li>
-     * </ul>
      * Entries are not rejected manually in Kaltura, so BLOCKED is assumed to always mean that Kaltura rejected the
      * stream.
      *

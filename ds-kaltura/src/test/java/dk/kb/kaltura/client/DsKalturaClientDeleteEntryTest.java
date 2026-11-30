@@ -32,7 +32,7 @@ class DsKalturaClientDeleteEntryTest {
     }
 
     @Test
-    void deleteEntry_whenOtherApiError_thenThrows() throws Exception {
+    void deleteEntry_whenOtherApiError_thenThrowsAPIException() throws Exception {
         // Arrange
         EntryStatusStubKalturaClient client = new EntryStatusStubKalturaClient(Map.of());
         APIException forbidden = new APIException(APIException.FailureStep.OnResponse, "No permission",

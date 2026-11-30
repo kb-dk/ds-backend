@@ -156,9 +156,6 @@ public class DsKalturaClient extends DsKalturaClientBase {
         return response.getObjects().get(0).getObject().getId();
     }
 
-    public ListResponse<MediaEntry> listMediaEntry(MediaEntryFilter filter, FilterPager pager) throws APIException {
-        return handleRequest(MediaService.list(filter, pager));
-    }
 
     /**
      * Get the status of a single Kaltura entry with media.get. Unlike media.list, this does not depend on paging, so
@@ -206,7 +203,7 @@ public class DsKalturaClient extends DsKalturaClientBase {
         filter.setStatusNotEqual(EntryStatus.DELETED);
         FilterPager pager = new FilterPager();
         pager.setPageSize(entryIds.size());
-        List<MediaEntry> entries = listMediaEntry(filter, pager).getObjects();
+        List<MediaEntry> entries = handleRequest(MediaService.list(filter, pager)).getObjects();
 
         Map<String, EntryStatus> statuses = new LinkedHashMap<>();
         for (MediaEntry entry : entries) {

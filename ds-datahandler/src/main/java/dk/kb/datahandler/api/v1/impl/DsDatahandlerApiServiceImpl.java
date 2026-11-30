@@ -156,7 +156,7 @@ public class DsDatahandlerApiServiceImpl extends ImplBase implements DsDatahandl
     @Override
     public void kalturaValidate(Boolean dryRun) {
         try {
-            DsDatahandlerFacade.kalturaValidate(Boolean.TRUE.equals(dryRun));
+            DsDatahandlerFacade.kalturaValidate(dryRun);
         } catch (Exception e) {
             throw handleException(e);
         }

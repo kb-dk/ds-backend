@@ -14,6 +14,7 @@ class ValidationSummary {
     private int notFound = 0;
     private int noContent = 0;
     private int markedError = 0;
+    private int skipped = 0;
     private int fallbackLookups = 0;
 
     void addNotFound() {
@@ -29,6 +30,14 @@ class ValidationSummary {
     }
 
     /**
+     * Count a record that was left unchanged because its entry is still being processed in Kaltura, or has a status
+     * the job does not handle. Not part of {@link #size()}, as nothing was changed.
+     */
+    void addSkipped() {
+        skipped++;
+    }
+
+    /**
      * Count an entry that was missing from the batch media.list result and had to be looked up with media.get.
      */
     void addFallbackLookup() {
@@ -39,6 +48,10 @@ class ValidationSummary {
         return notFound + noContent + markedError;
     }
 
+    int getSkipped() {
+        return skipped;
+    }
+
     int getFallbackLookups() {
         return fallbackLookups;
     }
@@ -46,7 +59,7 @@ class ValidationSummary {
     void logSummary(boolean dryRun) {
         String action = dryRun ? "DRY RUN: would change" : "Changed";
         log.info("Kaltura validation summary. {} kaltura_id on {} records: {} not found in Kaltura, {} with no content, " +
-                        "{} in Kaltura error state. Confirmed with media.get: {}",
-                action, size(), notFound, noContent, markedError, fallbackLookups);
+                        "{} in Kaltura error state. Skipped: {}. Confirmed with media.get: {}",
+                action, size(), notFound, noContent, markedError, skipped, fallbackLookups);
     }
 }

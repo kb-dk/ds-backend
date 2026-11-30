@@ -5,11 +5,13 @@ import com.kaltura.client.types.APIException;
 import dk.kb.kaltura.client.DsKalturaClient;
 import dk.kb.storage.model.v1.DsRecordMinimalDto;
 import dk.kb.storage.model.v1.StreamErrorTypeDto;
+import dk.kb.storage.util.DsStorageClient;
 import dk.kb.util.webservice.exception.InternalServiceException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -65,7 +67,14 @@ class KalturaValidationUnitTest {
     @Test
     void testValidateKalturaIds_whenEntryIsReady_thenRecordIsNotCleared() {
         // Arrange
-        List<DsRecordMinimalDto> records = List.of(buildRecord());
+
+        DsRecordMinimalDto record = new DsRecordMinimalDto();
+        record.setId(ID);
+        record.setReferenceId(FILE_ID);
+        record.setKalturaId(KALTURA_ID);
+        record.setmTime(1_700_000_000L);
+
+        List<DsRecordMinimalDto> records = List.of(record);
         List<DsRecordMinimalDto> emptyRecords = List.of();
 
         service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
@@ -86,7 +95,13 @@ class KalturaValidationUnitTest {
     @Test
     void testValidateKalturaIds_whenEntryHasNoContent_thenEntryIsDeletedAndKalturaIdIsCleared() {
         // Arrange
-        List<DsRecordMinimalDto> records = List.of(buildRecord());
+        DsRecordMinimalDto record = new DsRecordMinimalDto();
+        record.setId(ID);
+        record.setReferenceId(FILE_ID);
+        record.setKalturaId(KALTURA_ID);
+        record.setmTime(1_700_000_000L);
+
+        List<DsRecordMinimalDto> records = List.of(record);
         List<DsRecordMinimalDto> emptyRecords = List.of();
 
         service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
@@ -107,102 +122,316 @@ class KalturaValidationUnitTest {
 
     @Test
     void testValidateKalturaIds_whenEntryErrorConverting_thenKalturaIdIsMarkedWithTranscodingError() {
-        assertKalturaErrorIsMarked(EntryStatus.ERROR_CONVERTING, StreamErrorTypeDto.KALTURA_TRANSCODING);
+        // Arrange
+        DsRecordMinimalDto record = new DsRecordMinimalDto();
+        record.setId(ID);
+        record.setReferenceId(FILE_ID);
+        record.setKalturaId(KALTURA_ID);
+        record.setmTime(1_700_000_000L);
+
+        List<DsRecordMinimalDto> records = List.of(record);
+        List<DsRecordMinimalDto> emptyRecords = List.of();
+
+        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
+                .thenReturn(records, emptyRecords);
+        service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
+                .thenReturn(Map.of(KALTURA_ID, EntryStatus.ERROR_CONVERTING));
+
+        try (MockedConstruction<DsStorageClient> clients = mockConstruction(DsStorageClient.class)) {
+            // Act
+            int result = KalturaValidationJob.validateKalturaIds(false);
+            DsStorageClient storageClient = clients.constructed().get(0);
+
+            // Assert
+            assertEquals(1, result);
+            verify(storageClient, times(1)).updateKalturaIdForRecord(FILE_ID, StreamErrorTypeDto.KALTURA_TRANSCODING.getValue());
+            service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
+            service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
+        }
     }
 
     @Test
     void testValidateKalturaIds_whenEntryErrorImporting_thenKalturaIdIsMarkedWithImportError() {
-        assertKalturaErrorIsMarked(EntryStatus.ERROR_IMPORTING, StreamErrorTypeDto.KALTURA_IMPORT);
+        // Arrange
+        DsRecordMinimalDto record = new DsRecordMinimalDto();
+        record.setId(ID);
+        record.setReferenceId(FILE_ID);
+        record.setKalturaId(KALTURA_ID);
+        record.setmTime(1_700_000_000L);
+
+        List<DsRecordMinimalDto> records = List.of(record);
+        List<DsRecordMinimalDto> emptyRecords = List.of();
+
+        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
+                .thenReturn(records, emptyRecords);
+        service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
+                .thenReturn(Map.of(KALTURA_ID, EntryStatus.ERROR_IMPORTING));
+
+        try (MockedConstruction<DsStorageClient> clients = mockConstruction(DsStorageClient.class)) {
+            // Act
+            int result = KalturaValidationJob.validateKalturaIds(false);
+            DsStorageClient storageClient = clients.constructed().get(0);
+
+            // Assert
+            assertEquals(1, result);
+            verify(storageClient, times(1)).updateKalturaIdForRecord(FILE_ID, StreamErrorTypeDto.KALTURA_IMPORT.getValue());
+            service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
+            service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
+        }
     }
 
     @Test
     void testValidateKalturaIds_whenEntryBlocked_thenKalturaIdIsMarkedWithBlockedError() {
-        assertKalturaErrorIsMarked(EntryStatus.BLOCKED, StreamErrorTypeDto.KALTURA_BLOCKED);
+        // Arrange
+        DsRecordMinimalDto record = new DsRecordMinimalDto();
+        record.setId(ID);
+        record.setReferenceId(FILE_ID);
+        record.setKalturaId(KALTURA_ID);
+        record.setmTime(1_700_000_000L);
+
+        List<DsRecordMinimalDto> records = List.of(record);
+        List<DsRecordMinimalDto> emptyRecords = List.of();
+
+        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
+                .thenReturn(records, emptyRecords);
+        service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
+                .thenReturn(Map.of(KALTURA_ID, EntryStatus.BLOCKED));
+
+        try (MockedConstruction<DsStorageClient> clients = mockConstruction(DsStorageClient.class)) {
+            // Act
+            int result = KalturaValidationJob.validateKalturaIds(false);
+            DsStorageClient storageClient = clients.constructed().get(0);
+
+            // Assert
+            assertEquals(1, result);
+            verify(storageClient, times(1)).updateKalturaIdForRecord(FILE_ID, StreamErrorTypeDto.KALTURA_BLOCKED.getValue());
+            service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
+            service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
+        }
     }
 
     @Test
     void testValidateKalturaIds_whenEntryScanFailure_thenKalturaIdIsMarkedWithScanError() {
-        assertKalturaErrorIsMarked(EntryStatus.SCAN_FAILURE, StreamErrorTypeDto.KALTURA_SCAN);
+        // Arrange
+        DsRecordMinimalDto record = new DsRecordMinimalDto();
+        record.setId(ID);
+        record.setReferenceId(FILE_ID);
+        record.setKalturaId(KALTURA_ID);
+        record.setmTime(1_700_000_000L);
+
+        List<DsRecordMinimalDto> records = List.of(record);
+        List<DsRecordMinimalDto> emptyRecords = List.of();
+
+        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
+                .thenReturn(records, emptyRecords);
+        service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
+                .thenReturn(Map.of(KALTURA_ID, EntryStatus.SCAN_FAILURE));
+
+        try (MockedConstruction<DsStorageClient> clients = mockConstruction(DsStorageClient.class)) {
+            // Act
+            int result = KalturaValidationJob.validateKalturaIds(false);
+            DsStorageClient storageClient = clients.constructed().get(0);
+
+            // Assert
+            assertEquals(1, result);
+            verify(storageClient, times(1)).updateKalturaIdForRecord(FILE_ID, StreamErrorTypeDto.KALTURA_SCAN.getValue());
+            service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
+            service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
+        }
     }
 
     @Test
     void testValidateKalturaIds_whenEntryInfected_thenKalturaIdIsMarkedWithScanError() {
-        assertKalturaErrorIsMarked(EntryStatus.INFECTED, StreamErrorTypeDto.KALTURA_SCAN);
+        // Arrange
+        DsRecordMinimalDto record = new DsRecordMinimalDto();
+        record.setId(ID);
+        record.setReferenceId(FILE_ID);
+        record.setKalturaId(KALTURA_ID);
+        record.setmTime(1_700_000_000L);
+
+        List<DsRecordMinimalDto> records = List.of(record);
+        List<DsRecordMinimalDto> emptyRecords = List.of();
+
+        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
+                .thenReturn(records, emptyRecords);
+        service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
+                .thenReturn(Map.of(KALTURA_ID, EntryStatus.INFECTED));
+
+        try (MockedConstruction<DsStorageClient> clients = mockConstruction(DsStorageClient.class)) {
+            // Act
+            int result = KalturaValidationJob.validateKalturaIds(false);
+            DsStorageClient storageClient = clients.constructed().get(0);
+
+            // Assert
+            assertEquals(1, result);
+            verify(storageClient, times(1)).updateKalturaIdForRecord(FILE_ID, StreamErrorTypeDto.KALTURA_SCAN.getValue());
+            service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
+            service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
+        }
     }
 
     @Test
     void testValidateKalturaIds_whenEntryImporting_thenRecordIsSkipped() {
-        assertStatusIsSkipped(EntryStatus.IMPORT);
+        // Arrange
+        DsRecordMinimalDto record = new DsRecordMinimalDto();
+        record.setId(ID);
+        record.setReferenceId(FILE_ID);
+        record.setKalturaId(KALTURA_ID);
+        record.setmTime(1_700_000_000L);
+
+        List<DsRecordMinimalDto> records = List.of(record);
+        List<DsRecordMinimalDto> emptyRecords = List.of();
+
+        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
+                .thenReturn(records, emptyRecords);
+        service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
+                .thenReturn(Map.of(KALTURA_ID, EntryStatus.IMPORT));
+
+        try (MockedConstruction<DsStorageClient> clients = mockConstruction(DsStorageClient.class)) {
+            // Act
+            int result = KalturaValidationJob.validateKalturaIds(false);
+            DsStorageClient storageClient = clients.constructed().get(0);
+
+            // Assert
+            assertEquals(0, result);
+            service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
+            service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
+            verify(storageClient, never()).updateKalturaIdForRecord(any(), any());
+        }
     }
 
     @Test
     void testValidateKalturaIds_whenEntryPreconvert_thenRecordIsSkipped() {
-        assertStatusIsSkipped(EntryStatus.PRECONVERT);
+        // Arrange
+        DsRecordMinimalDto record = new DsRecordMinimalDto();
+        record.setId(ID);
+        record.setReferenceId(FILE_ID);
+        record.setKalturaId(KALTURA_ID);
+        record.setmTime(1_700_000_000L);
+
+        List<DsRecordMinimalDto> records = List.of(record);
+        List<DsRecordMinimalDto> emptyRecords = List.of();
+
+        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
+                .thenReturn(records, emptyRecords);
+        service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
+                .thenReturn(Map.of(KALTURA_ID, EntryStatus.PRECONVERT));
+
+        try (MockedConstruction<DsStorageClient> clients = mockConstruction(DsStorageClient.class)) {
+            // Act
+            int result = KalturaValidationJob.validateKalturaIds(false);
+            DsStorageClient storageClient = clients.constructed().get(0);
+
+            // Assert
+            assertEquals(0, result);
+            service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
+            service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
+            verify(storageClient, never()).updateKalturaIdForRecord(any(), any());
+        }
     }
 
     @Test
     void testValidateKalturaIds_whenEntryPending_thenRecordIsSkipped() {
-        assertStatusIsSkipped(EntryStatus.PENDING);
+        // Arrange
+        DsRecordMinimalDto record = new DsRecordMinimalDto();
+        record.setId(ID);
+        record.setReferenceId(FILE_ID);
+        record.setKalturaId(KALTURA_ID);
+        record.setmTime(1_700_000_000L);
+
+        List<DsRecordMinimalDto> records = List.of(record);
+        List<DsRecordMinimalDto> emptyRecords = List.of();
+
+        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
+                .thenReturn(records, emptyRecords);
+        service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
+                .thenReturn(Map.of(KALTURA_ID, EntryStatus.PENDING));
+
+        try (MockedConstruction<DsStorageClient> clients = mockConstruction(DsStorageClient.class)) {
+            // Act
+            int result = KalturaValidationJob.validateKalturaIds(false);
+            DsStorageClient storageClient = clients.constructed().get(0);
+
+            // Assert
+            assertEquals(0, result);
+            service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
+            service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
+            verify(storageClient, never()).updateKalturaIdForRecord(any(), any());
+        }
     }
 
     @Test
     void testValidateKalturaIds_whenEntryWaitingForModeration_thenRecordIsSkipped() {
-        assertStatusIsSkipped(EntryStatus.MODERATE);
+        // Arrange
+        DsRecordMinimalDto record = new DsRecordMinimalDto();
+        record.setId(ID);
+        record.setReferenceId(FILE_ID);
+        record.setKalturaId(KALTURA_ID);
+        record.setmTime(1_700_000_000L);
+
+        List<DsRecordMinimalDto> records = List.of(record);
+        List<DsRecordMinimalDto> emptyRecords = List.of();
+
+        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
+                .thenReturn(records, emptyRecords);
+        service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
+                .thenReturn(Map.of(KALTURA_ID, EntryStatus.MODERATE));
+
+        try (MockedConstruction<DsStorageClient> clients = mockConstruction(DsStorageClient.class)) {
+            // Act
+            int result = KalturaValidationJob.validateKalturaIds(false);
+            DsStorageClient storageClient = clients.constructed().get(0);
+
+            // Assert
+            assertEquals(0, result);
+            service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
+            service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
+            verify(storageClient, never()).updateKalturaIdForRecord(any(), any());
+        }
     }
 
     @Test
     void testValidateKalturaIds_whenEntryHasUnhandledStatus_thenRecordIsSkipped() {
+        // Arrange
         // DELETED is the only status without an action. Kaltura should not return it, as deleted entries are
         // filtered out, but any status the job does not handle must never cause a delete.
-        assertStatusIsSkipped(EntryStatus.DELETED);
-    }
+        DsRecordMinimalDto record = new DsRecordMinimalDto();
+        record.setId(ID);
+        record.setReferenceId(FILE_ID);
+        record.setKalturaId(KALTURA_ID);
+        record.setmTime(1_700_000_000L);
 
-    private void assertStatusIsSkipped(EntryStatus status) {
-        // Arrange
-        List<DsRecordMinimalDto> records = List.of(buildRecord());
+        List<DsRecordMinimalDto> records = List.of(record);
         List<DsRecordMinimalDto> emptyRecords = List.of();
 
         service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
                 .thenReturn(records, emptyRecords);
         service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
-                .thenReturn(Map.of(KALTURA_ID, status));
+                .thenReturn(Map.of(KALTURA_ID, EntryStatus.DELETED));
 
-        // Act
-        int result = KalturaValidationJob.validateKalturaIds(false);
+        try (MockedConstruction<DsStorageClient> clients = mockConstruction(DsStorageClient.class)) {
+            // Act
+            int result = KalturaValidationJob.validateKalturaIds(false);
+            DsStorageClient storageClient = clients.constructed().get(0);
 
-        // Assert
-        assertEquals(0, result);
-        service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
-        service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
-        service.verify(() -> KalturaValidationJob.updateKalturaIdForRecordWithError(any(), any(), any()), never());
-    }
-
-    private void assertKalturaErrorIsMarked(EntryStatus status, StreamErrorTypeDto expectedError) {
-        // Arrange
-        List<DsRecordMinimalDto> records = List.of(buildRecord());
-        List<DsRecordMinimalDto> emptyRecords = List.of();
-
-        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
-                .thenReturn(records, emptyRecords);
-        service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
-                .thenReturn(Map.of(KALTURA_ID, status));
-        service.when(() -> KalturaValidationJob.updateKalturaIdForRecordWithError(any(), any(), any()))
-                .thenAnswer(inv -> null);
-
-        // Act
-        int result = KalturaValidationJob.validateKalturaIds(false);
-
-        // Assert
-        assertEquals(1, result);
-        service.verify(() -> KalturaValidationJob.updateKalturaIdForRecordWithError(any(), eq(FILE_ID), eq(expectedError)), times(1));
-        service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
-        service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
+            // Assert
+            assertEquals(0, result);
+            service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
+            service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
+            verify(storageClient, never()).updateKalturaIdForRecord(any(), any());
+        }
     }
 
     @Test
     void testValidateKalturaIds_whenEntryDoesNotExistInKaltura_thenKalturaIdIsClearedWithoutDelete() {
         // Arrange
-        List<DsRecordMinimalDto> records = List.of(buildRecord());
+        DsRecordMinimalDto record = new DsRecordMinimalDto();
+        record.setId(ID);
+        record.setReferenceId(FILE_ID);
+        record.setKalturaId(KALTURA_ID);
+        record.setmTime(1_700_000_000L);
+
+        List<DsRecordMinimalDto> records = List.of(record);
         List<DsRecordMinimalDto> emptyRecords = List.of();
 
         service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
@@ -223,9 +452,20 @@ class KalturaValidationUnitTest {
     @Test
     void testValidateKalturaIds_whenMultipleDocuments_thenAccumulatesCount() {
         // Arrange
+        DsRecordMinimalDto record1 = new DsRecordMinimalDto();
+        record1.setId("id-1");
+        record1.setReferenceId("file-1");
+        record1.setKalturaId("kaltura-1");
+        record1.setmTime(1_700_000_000L);
+        DsRecordMinimalDto record2 = new DsRecordMinimalDto();
+        record2.setId("id-2");
+        record2.setReferenceId("file-2");
+        record2.setKalturaId("kaltura-2");
+        record2.setmTime(1_700_000_000L);
+
         List<DsRecordMinimalDto> records = List.of(
-                buildRecord("id-1", "file-1", "kaltura-1"),
-                buildRecord("id-2", "file-2", "kaltura-2"));
+                record1,
+                record2);
         List<DsRecordMinimalDto> emptyRecords = List.of();
 
         service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
@@ -262,7 +502,13 @@ class KalturaValidationUnitTest {
     @Test
     void testValidateKalturaIds_whenGetEntryStatusesThrows_thenThrowsInternalServiceException() {
         // Arrange
-        List<DsRecordMinimalDto> records = List.of(buildRecord());
+        DsRecordMinimalDto record = new DsRecordMinimalDto();
+        record.setId(ID);
+        record.setReferenceId(FILE_ID);
+        record.setKalturaId(KALTURA_ID);
+        record.setmTime(1_700_000_000L);
+
+        List<DsRecordMinimalDto> records = List.of(record);
 
         service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
                 .thenReturn(records);
@@ -277,9 +523,15 @@ class KalturaValidationUnitTest {
     @Test
     void testValidateKalturaIds_whenGetEntryStatusesThrows_thenMessageNamesMTimeTheBatchWasFetchedFrom() {
         // Arrange
-        DsRecordMinimalDto first = buildRecord("record-1", "file-1", "kaltura-1");
+        DsRecordMinimalDto first = new DsRecordMinimalDto();
+        first.setId("record-1");
+        first.setReferenceId("file-1");
+        first.setKalturaId("kaltura-1");
         first.setmTime(100L);
-        DsRecordMinimalDto second = buildRecord("record-2", "file-2", "kaltura-2");
+        DsRecordMinimalDto second = new DsRecordMinimalDto();
+        second.setId("record-2");
+        second.setReferenceId("file-2");
+        second.setKalturaId("kaltura-2");
         second.setmTime(200L);
 
         service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), eq("ds.tv"), eq(0L), anyInt()))
@@ -302,11 +554,29 @@ class KalturaValidationUnitTest {
     void testValidateKalturaIds_whenKalturaIdIsMissingBlankOrErrorMarkerOrReferenceIdMissing_thenRecordIsSkipped() {
         // Arrange
         // Storage returns every record of the origin, so the job must filter out the ones it can not validate.
-        DsRecordMinimalDto blank = buildRecord("record-1", "file-1", "");
-        DsRecordMinimalDto valid = buildRecord("record-2", "file-2", "kaltura-2");
-        DsRecordMinimalDto noKalturaId = buildRecord("record-3", "file-3", null);
-        DsRecordMinimalDto uploadError = buildRecord("record-4", "file-4", "ERROR_FILE_MISSING");
-        DsRecordMinimalDto noReferenceId = buildRecord("record-5", null, "kaltura-5");
+        DsRecordMinimalDto blank = new DsRecordMinimalDto();
+        blank.setId("record-1");
+        blank.setReferenceId("file-1");
+        blank.setKalturaId("");
+        blank.setmTime(1_700_000_000L);
+        DsRecordMinimalDto valid = new DsRecordMinimalDto();
+        valid.setId("record-2");
+        valid.setReferenceId("file-2");
+        valid.setKalturaId("kaltura-2");
+        valid.setmTime(1_700_000_000L);
+        DsRecordMinimalDto noKalturaId = new DsRecordMinimalDto();
+        noKalturaId.setId("record-3");
+        noKalturaId.setReferenceId("file-3");
+        noKalturaId.setmTime(1_700_000_000L);
+        DsRecordMinimalDto uploadError = new DsRecordMinimalDto();
+        uploadError.setId("record-4");
+        uploadError.setReferenceId("file-4");
+        uploadError.setKalturaId("ERROR_FILE_MISSING");
+        uploadError.setmTime(1_700_000_000L);
+        DsRecordMinimalDto noReferenceId = new DsRecordMinimalDto();
+        noReferenceId.setId("record-5");
+        noReferenceId.setKalturaId("kaltura-5");
+        noReferenceId.setmTime(1_700_000_000L);
 
         service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
                 .thenReturn(List.of(blank, valid, noKalturaId, uploadError, noReferenceId), List.of());
@@ -328,7 +598,13 @@ class KalturaValidationUnitTest {
         // checked separately with media.get.
 
         // Arrange
-        List<DsRecordMinimalDto> records = List.of(buildRecord());
+        DsRecordMinimalDto record = new DsRecordMinimalDto();
+        record.setId(ID);
+        record.setReferenceId(FILE_ID);
+        record.setKalturaId(KALTURA_ID);
+        record.setmTime(1_700_000_000L);
+
+        List<DsRecordMinimalDto> records = List.of(record);
         List<DsRecordMinimalDto> emptyRecords = List.of();
 
         service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
@@ -348,7 +624,13 @@ class KalturaValidationUnitTest {
     @Test
     void testValidateKalturaIds_whenFallbackGetEntryStatusThrows_thenThrowsInternalServiceException() {
         // Arrange
-        List<DsRecordMinimalDto> records = List.of(buildRecord());
+        DsRecordMinimalDto record = new DsRecordMinimalDto();
+        record.setId(ID);
+        record.setReferenceId(FILE_ID);
+        record.setKalturaId(KALTURA_ID);
+        record.setmTime(1_700_000_000L);
+
+        List<DsRecordMinimalDto> records = List.of(record);
 
         service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
                 .thenReturn(records);
@@ -364,8 +646,16 @@ class KalturaValidationUnitTest {
     @Test
     void testValidateKalturaIds_whenDryRun_thenNothingIsDeletedOrCleared() {
         // Arrange
-        DsRecordMinimalDto notReady = buildRecord("record-1", "file-1", "kaltura-1");
-        DsRecordMinimalDto notFound = buildRecord("record-2", "file-2", "kaltura-2");
+        DsRecordMinimalDto notReady = new DsRecordMinimalDto();
+        notReady.setId("record-1");
+        notReady.setReferenceId("file-1");
+        notReady.setKalturaId("kaltura-1");
+        notReady.setmTime(1_700_000_000L);
+        DsRecordMinimalDto notFound = new DsRecordMinimalDto();
+        notFound.setId("record-2");
+        notFound.setReferenceId("file-2");
+        notFound.setKalturaId("kaltura-2");
+        notFound.setmTime(1_700_000_000L);
         List<DsRecordMinimalDto> records = List.of(notReady, notFound);
         List<DsRecordMinimalDto> emptyRecords = List.of();
 
@@ -375,20 +665,29 @@ class KalturaValidationUnitTest {
                 .thenReturn(Map.of("kaltura-1", EntryStatus.ERROR_CONVERTING));
         service.when(() -> KalturaValidationJob.getEntryStatus("kaltura-2")).thenReturn(null);
 
-        // Act
-        int result = KalturaValidationJob.validateKalturaIds(true);
+        try (MockedConstruction<DsStorageClient> clients = mockConstruction(DsStorageClient.class)) {
+            // Act
+            int result = KalturaValidationJob.validateKalturaIds(true);
+            DsStorageClient storageClient = clients.constructed().get(0);
 
-        // Assert
-        assertEquals(2, result);
-        service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
-        service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
-        service.verify(() -> KalturaValidationJob.updateKalturaIdForRecordWithError(any(), any(), any()), never());
+            // Assert
+            assertEquals(2, result);
+            service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
+            service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
+            verify(storageClient, never()).updateKalturaIdForRecord(any(), any());
+        }
     }
 
     @Test
     void testValidateKalturaIds_whenDryRunAndEntryReady_thenNothingWouldBeCleared() {
         // Arrange
-        List<DsRecordMinimalDto> records = List.of(buildRecord());
+        DsRecordMinimalDto record = new DsRecordMinimalDto();
+        record.setId(ID);
+        record.setReferenceId(FILE_ID);
+        record.setKalturaId(KALTURA_ID);
+        record.setmTime(1_700_000_000L);
+
+        List<DsRecordMinimalDto> records = List.of(record);
         List<DsRecordMinimalDto> emptyRecords = List.of();
 
         service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
@@ -408,9 +707,15 @@ class KalturaValidationUnitTest {
     @Test
     void testValidateKalturaIds_thenPagesEachOriginFromLastMTime() {
         // Arrange
-        DsRecordMinimalDto first = buildRecord("record-1", "file-1", "kaltura-1");
+        DsRecordMinimalDto first = new DsRecordMinimalDto();
+        first.setId("record-1");
+        first.setReferenceId("file-1");
+        first.setKalturaId("kaltura-1");
         first.setmTime(100L);
-        DsRecordMinimalDto second = buildRecord("record-2", "file-2", "kaltura-2");
+        DsRecordMinimalDto second = new DsRecordMinimalDto();
+        second.setId("record-2");
+        second.setReferenceId("file-2");
+        second.setKalturaId("kaltura-2");
         second.setmTime(200L);
 
         service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), eq("ds.tv"), eq(0L), anyInt()))
@@ -464,6 +769,32 @@ class KalturaValidationUnitTest {
     }
 
     @Test
+    void testValidateRecord_whenEntryIsStillProcessing_thenSkippedIsCounted() {
+        // Arrange
+        ValidationSummary summary = new ValidationSummary();
+
+        // Act
+        KalturaValidationJob.validateRecord(null, ID, FILE_ID, KALTURA_ID, EntryStatus.PENDING, false, summary);
+
+        // Assert
+        assertEquals(1, summary.getSkipped());
+        assertEquals(0, summary.size());
+    }
+
+    @Test
+    void testValidateRecord_whenEntryHasUnhandledStatus_thenSkippedIsCounted() {
+        // Arrange
+        ValidationSummary summary = new ValidationSummary();
+
+        // Act
+        KalturaValidationJob.validateRecord(null, ID, FILE_ID, KALTURA_ID, EntryStatus.DELETED, false, summary);
+
+        // Assert
+        assertEquals(1, summary.getSkipped());
+        assertEquals(0, summary.size());
+    }
+
+    @Test
     void testValidateRecord_whenNoContentDeleteFails_thenKalturaIdIsNotCleared() throws Exception {
         // Arrange
         // Clearing kaltura_id after a failed delete would leave the entry in Kaltura with no record pointing at it.
@@ -480,32 +811,5 @@ class KalturaValidationUnitTest {
         assertSame(permissionError, thrown.getCause());
         service.verify(() -> KalturaValidationJob.clearKalturaIdForRecord(any(), any()), never());
         assertEquals(0, summary.size());
-    }
-
-    // ─── initKalturaClient ───────────────────────────────────────────────────
-
-    @Test
-    void testInitKalturaClient_whenClientCanNotBeCreated_thenThrowsInternalServiceException() {
-        // Arrange
-        // No Kaltura configuration is loaded in this unit test, so creating the client fails.
-        KalturaValidationJob.kalturaClient = null;
-
-        // Act and Assert
-        assertThrows(InternalServiceException.class, KalturaValidationJob::initKalturaClient);
-    }
-
-    // ─── Helpers ─────────────────────────────────────────────────────────────
-
-    private DsRecordMinimalDto buildRecord() {
-        return buildRecord(ID, FILE_ID, KALTURA_ID);
-    }
-
-    private DsRecordMinimalDto buildRecord(String id, String referenceId, String kalturaId) {
-        DsRecordMinimalDto record = new DsRecordMinimalDto();
-        record.setId(id);
-        record.setReferenceId(referenceId);
-        record.setKalturaId(kalturaId);
-        record.setmTime(1_700_000_000L);
-        return record;
     }
 }

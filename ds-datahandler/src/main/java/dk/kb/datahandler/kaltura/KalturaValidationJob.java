@@ -19,7 +19,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * This class has a single public method to validate that kaltura_id values registered on records in storage
+ * This class has a single public method to validate that kalturaId values registered on records in storage
  * still point to a valid Kaltura entry with status 'READY'.
  */
 public class KalturaValidationJob {
@@ -32,42 +32,45 @@ public class KalturaValidationJob {
             Set.of(EntryStatus.IMPORT, EntryStatus.PRECONVERT, EntryStatus.PENDING, EntryStatus.MODERATE);
 
     /**
-     * Start job that validates all records with a registered kaltura_id.
-     * Workflow:
+     * Start job that validates all records with a registered kalturaId.
+     * Workflow:<br>
      * 1) For each origin, extract the minimal records from ds-storage in batches ordered by mTime. Storage is used
-     * rather than Solr, so kaltura_ids changed since the last index are seen. Only records with a kaltura_id are
-     * validated. Error markers (ERROR_*, e.g. ERROR_FILE_MISSING) stored as kaltura_id are skipped, so markers are
-     * never cleared.
-     * This is not a delta job. All records with a kaltura_id must be (re)checked on every run, so mTime
-     * always starts at 0.
+     * rather than Solr, so kalturaIds changed since the last index are seen. Only records with a kalturaId are
+     * validated. Error markers (ERROR_*, e.g. ERROR_FILE_MISSING) stored as kalturaId are skipped, so markers are
+     * never cleared.<br>
+     * This is not a delta job. All records with a kalturaId must be (re)checked on every run, so mTime
+     * always starts at 0.<br>
      * 2) Look up the entry status in Kaltura for the whole batch in a single media.list call. Kaltura paging is
-     * not trusted, so entries missing from the batch result are confirmed one at a time with media.get.
-     * 3) Act on the entry status:
-     * <ul>
-     * <li>READY: nothing is done.</li>
-     * <li>IMPORT, PRECONVERT, PENDING, MODERATE: skipped. The entry is still being processed or is waiting for a
-     * moderator. Entries that never finish must be deleted manually in Kaltura; the next run then clears them.</li>
-     * <li>ERROR_CONVERTING, ERROR_IMPORTING, BLOCKED, SCAN_FAILURE, INFECTED: the entry is kept and the record's
-     * kaltura_id is set to the matching error marker (see {@link KalturaUtil#getStreamError}). The marker stops the
-     * record from being uploaded again.</li>
-     * <li>NO_CONTENT: the Kaltura entry is deleted and the record's kaltura_id is cleared (set to null).</li>
-     * <li>Not found in Kaltura: the record's kaltura_id is cleared.</li>
-     * <li>Any other status: skipped with a warning, so a status unknown to this job never causes a delete.</li>
-     * </ul>
-     * A cleared kaltura_id makes the record eligible for upload again by KalturaDeltaUploadJob.
+     * not trusted, so entries missing from the batch result are confirmed one at a time with media.get.<br>
+     * 3) Act on the entry status:<br>
+     *
+     *  - READY: nothing is done.<br>
+     *  - IMPORT, PRECONVERT, PENDING, MODERATE: skipped. The entry is still being processed or is waiting for a
+     *      moderator. Entries that never finish must be deleted manually in Kaltura; the next run then clears them.<br>
+     *  - ERROR_CONVERTING, ERROR_IMPORTING, BLOCKED, SCAN_FAILURE, INFECTED: the entry is kept and the record's<br>
+     *      kalturaId is set to the matching error marker (see {@link KalturaUtil#getStreamError}). The marker stops the
+     *      record from being uploaded again.<br>
+     * - NO_CONTENT: the Kaltura entry is deleted and the record's kalturaId is cleared (set to null).
+     *      Not found in Kaltura: the record's kalturaId is cleared.
+     *      Any other status: skipped with a warning, so a status unknown to this job never causes a delete.
+     *      A cleared kalturaId makes the record eligible for upload again by KalturaDeltaUploadJob.<br>
      * 4) Each record that is cleared or marked is logged when it is handled. The counts per reason, and the number of
      * entries that had to be confirmed with media.get, are logged at the end.
      *
-     * @param dryRun If true, no Kaltura entries are deleted and no kaltura_ids are cleared in storage. What would
+     * @param dryRun If true, no Kaltura entries are deleted and no kalturaIds are cleared in storage. What would
      *               have been done is only logged.
-     * @return number of records where the kaltura_id was cleared or marked, or would have been if dryRun
+     * @return number of records where the kalturaId was cleared or marked, or would have been if dryRun
      * @throws InternalServiceException If fetching records from storage fails, or if a Kaltura/storage call for a
      *                                  record fails. Stop validating more.
      */
     public static int validateKalturaIds(boolean dryRun) throws InternalServiceException {
         ValidationSummary summary = new ValidationSummary();
         try {
-            validateAllRecords(dryRun, summary);
+            String dsStorageUrl = ServiceConfig.getDsStorageUrl();
+            DsStorageClient storageClient = new DsStorageClient(dsStorageUrl);
+            for (String origin : ORIGINS) {
+                validateOrigin(storageClient, origin, dryRun, summary);
+            }
         } finally {
             // Also log on failure, so the counts handled before the error are visible
             summary.logSummary(dryRun);
@@ -75,17 +78,9 @@ public class KalturaValidationJob {
         return summary.size();
     }
 
-    private static void validateAllRecords(boolean dryRun, ValidationSummary summary) throws InternalServiceException {
-        String dsStorageUrl = ServiceConfig.getDsStorageUrl();
-        DsStorageClient storageClient = new DsStorageClient(dsStorageUrl);
-        for (String origin : ORIGINS) {
-            validateOrigin(storageClient, origin, dryRun, summary);
-        }
-    }
-
     private static void validateOrigin(DsStorageClient storageClient, String origin, boolean dryRun,
                                        ValidationSummary summary) throws InternalServiceException {
-        long mTimeFromCurrent = 0; //Not a delta job. All records with a kaltura_id must be checked every time.
+        long mTimeFromCurrent = 0; //Not a delta job. All records with a kalturaId must be checked every time.
 
         while (true) {
             List<DsRecordMinimalDto> records;
@@ -104,7 +99,7 @@ public class KalturaValidationJob {
             mTimeFromCurrent = records.get(records.size() - 1).getmTime(); //Storage returns records with mTime after this
 
             List<DsRecordMinimalDto> recordsToValidate = records.stream()
-                    .filter(KalturaValidationJob::isValidatable)
+                    .filter(KalturaValidationJob::canValidate)
                     .collect(Collectors.toList());
             if (recordsToValidate.isEmpty()) {
                 continue;
@@ -113,27 +108,28 @@ public class KalturaValidationJob {
             List<String> kalturaIds = recordsToValidate.stream()
                     .map(DsRecordMinimalDto::getKalturaId)
                     .collect(Collectors.toList());
-            Map<String, EntryStatus> batchStatuses;
+            Map<String, EntryStatus> kalturaBatchStatuses;
             try {
-                batchStatuses = getEntryStatuses(kalturaIds);
+                kalturaBatchStatuses = getEntryStatuses(kalturaIds);
             } catch (Exception e) {
-                log.error("Error fetching Kaltura entry statuses for origin={} batch after mTime={}", origin, batchMTimeFrom, e);
-                throw new InternalServiceException("Error fetching Kaltura entry statuses for origin=" + origin +
-                        " batch after mTime=" + batchMTimeFrom, e);
+                String message = "Error fetching Kaltura entry statuses for origin=" + origin +
+                        " batch after mTime=" + batchMTimeFrom;
+                log.error(message, e);
+                throw new InternalServiceException(message, e);
             }
 
             for (DsRecordMinimalDto record : recordsToValidate) {
                 validateRecord(storageClient, record.getId(), record.getReferenceId(), record.getKalturaId(),
-                        batchStatuses.get(record.getKalturaId()), dryRun, summary);
+                        kalturaBatchStatuses.get(record.getKalturaId()), dryRun, summary);
             }
         }
     }
 
     /**
-     * Validate a single record's kaltura_id against Kaltura. See {@link #validateKalturaIds} for the action taken
+     * Validate a single record's kalturaId against Kaltura. See {@link #validateKalturaIds} for the action taken
      * for each entry status.
      *
-     * @param batchStatus The status found for the kaltura_id by the batch lookup, or null if it was not found.
+     * @param batchStatus The status found for the kalturaId by the batch lookup, or null if it was not found.
      * @param dryRun      If true, nothing is deleted or cleared. The record is only added to the summary.
      * @param summary     Records that are (or would be) cleared or marked with an error are added to this.
      */
@@ -150,22 +146,23 @@ public class KalturaValidationJob {
                 return; //Valid mapping. Nothing to do.
             }
             if (status != null && SKIPPED_STATUSES.contains(status)) { //Set.of does not allow contains(null)
-                log.debug("Kaltura entry='{}' for id='{}' has status='{}'. Skipped.", kalturaId, id, status);
+                log.warn("Kaltura entry='{}' for id='{}' has status='{}'. Skipped.", kalturaId, id, status);
+                summary.addSkipped();
                 return;
             }
 
-            String prefix = dryRun ? "DRY RUN: " : "";
+            String prefix = dryRun ? "DRY RUN :" : "";
             String verb = dryRun ? "Would" : "Going to";
             StreamErrorTypeDto streamError = KalturaUtil.getStreamError(status);
             if (streamError != null) { //Entry failed in Kaltura. Keep the entry and mark the record with the error.
-                log.warn("{}Kaltura entry='{}' for id='{}' has status='{}'. {} set kaltura_id to '{}'.",
+                log.info("{}Kaltura entry='{}' for id='{}' has status='{}'. {} set kalturaId to '{}'.",
                         prefix, kalturaId, id, status, verb, streamError.getValue());
                 if (!dryRun) {
-                    updateKalturaIdForRecordWithError(storageClient, fileId, streamError);
+                    storageClient.updateKalturaIdForRecord(fileId, streamError.getValue());
                 }
                 summary.addMarkedError();
             } else if (status == EntryStatus.NO_CONTENT) { //Entry exists in Kaltura but has no stream. Remove it.
-                log.warn("{}Kaltura entry='{}' for id='{}' has status='{}'. {} delete entry and clear kaltura_id.",
+                log.info("{}Kaltura entry='{}' for id='{}' has status='{}'. {} delete entry and clear kalturaId.",
                         prefix, kalturaId, id, status, verb);
                 if (!dryRun) {
                     deleteStream(kalturaId);
@@ -173,7 +170,7 @@ public class KalturaValidationJob {
                 }
                 summary.addNoContent();
             } else if (status == null) {
-                log.warn("{}Kaltura entry='{}' for id='{}' does not exist in Kaltura. {} clear kaltura_id.",
+                log.info("{}Kaltura entry='{}' for id='{}' does not exist in Kaltura. {} clear kalturaId.",
                         prefix, kalturaId, id, verb);
                 if (!dryRun) {
                     clearKalturaIdForRecord(storageClient, fileId);
@@ -181,31 +178,30 @@ public class KalturaValidationJob {
                 summary.addNotFound();
             } else { //Never delete on a status this job does not know
                 log.warn("Kaltura entry='{}' for id='{}' has unhandled status='{}'. Skipped.", kalturaId, id, status);
+                summary.addSkipped();
             }
         } catch (Exception e) {
             //Totally stop all validation if a single call fails. Change strategy if this does seem to happen sporadic
             //Validation job can be started again.
-            log.error("Error validating kaltura_id='{}' for id='{}'", kalturaId, id, e);
-            throw new InternalServiceException("Error validating kaltura_id: " + kalturaId + " for id: " + id, e);
+            String message = "Error validating kalturaId: " + kalturaId + " for id: " + id;
+            log.error(message, e);
+            throw new InternalServiceException(message, e);
         }
     }
 
     /**
-     * True if the record has a kaltura_id that can be looked up in Kaltura: not null, not blank, and not an error
-     * marker (ERROR_*). Storage can hold a blank kaltura_id. Kaltura can not look up a blank id, and the error would
+     * True if the record has a kalturaId that can be looked up in Kaltura: not null, not blank, and not an error
+     * marker (ERROR_*). Storage can hold a blank kalturaId. Kaltura can not look up a blank id, and the error would
      * stop the whole run. Records are changed by referenceId, so a record without one can not be fixed by this job.
      */
-    private static boolean isValidatable(DsRecordMinimalDto record) {
+    private static boolean canValidate(DsRecordMinimalDto record) {
         String kalturaId = record.getKalturaId();
-        if (kalturaId == null || kalturaId.startsWith("ERROR_")) {
+        if (StringUtils.isBlank(kalturaId) || kalturaId.startsWith("ERROR_")) {
             return false;
         }
-        if (kalturaId.isBlank()) {
-            log.warn("Record id='{}' has a blank kaltura_id. Skipped. Set it to null in storage.", record.getId());
-            return false;
-        }
+
         if (StringUtils.isBlank(record.getReferenceId())) {
-            log.warn("Record id='{}' has kaltura_id='{}' but no referenceId. Skipped.", record.getId(), kalturaId);
+            log.warn("Record id='{}' has kalturaId='{}' but no referenceId. Skipped.", record.getId(), kalturaId);
             return false;
         }
         return true;
@@ -215,12 +211,8 @@ public class KalturaValidationJob {
         storageClient.clearKalturaIdForRecord(fileId);
     }
 
-    static void updateKalturaIdForRecordWithError(DsStorageClient storageClient, String fileId, StreamErrorTypeDto streamErrorTypeDto) {
-        storageClient.updateKalturaIdForRecord(fileId, streamErrorTypeDto.getValue());
-    }
-
     /**
-     * Fetch minimal records (id, mTime, referenceId, kaltura_id) from storage. Records without a kaltura_id are
+     * Fetch minimal records (id, mTime, referenceId, kalturaId) from storage. Records without a kalturaId are
      * included and must be filtered by the caller.
      *
      * @param origin    The origin to extract records for.
@@ -265,7 +257,7 @@ public class KalturaValidationJob {
      * An entry that is already gone counts as deleted.
      *
      * @param kalturaEntryId The internal kaltura entryId
-     * @throws APIException If Kaltura did not delete the entry. The caller must then keep the kaltura_id, or the
+     * @throws APIException If Kaltura did not delete the entry. The caller must then keep the kalturaId, or the
      *                      entry is left in Kaltura with no record pointing at it.
      */
     static void deleteStream(String kalturaEntryId) throws APIException {
@@ -274,6 +266,8 @@ public class KalturaValidationJob {
     }
 
     /**
+     * Initializes the client if not already initialized.
+     *
      * @throws InternalServiceException If the client can not be created, e.g. because of missing configuration or
      *                                  invalid credentials.
      */
