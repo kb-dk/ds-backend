@@ -19,7 +19,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Client for the Preservica Content API search, used to list information objects in {@code xip.updated} order.
@@ -29,7 +28,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * refresh token is single-use and only accepted while its access token is still valid. A failed refresh or a 401
  * falls back to a full login.
  * <p>
- * Thread safe.
+ * Not thread safe.
  */
 public class PreservicaApiClient {
     private static final Logger log = LoggerFactory.getLogger(PreservicaApiClient.class);
@@ -70,8 +69,8 @@ public class PreservicaApiClient {
     private String refreshToken;
     private Instant expiresAt = Instant.MIN;
 
-    private final AtomicLong searchCalls = new AtomicLong();
-    private final AtomicLong authCalls = new AtomicLong();
+    private long searchCalls = 0;
+    private long authCalls = 0;
 
     public PreservicaApiClient(PreservicaSearchDto search) {
         this.search = search;
@@ -95,7 +94,7 @@ public class PreservicaApiClient {
         try {
             response = get(uri);
         } finally {
-            searchCalls.incrementAndGet();
+            searchCalls++;
         }
         if (response.statusCode() != 200) {
             throw new InternalServiceException("Preservica search failed with HTTP " + response.statusCode() +
@@ -119,14 +118,14 @@ public class PreservicaApiClient {
      * @return the number of searches, including the ones that failed.
      */
     public long getSearchCalls() {
-        return searchCalls.get();
+        return searchCalls;
     }
 
     /**
      * @return the number of logins and token refreshes.
      */
     public long getAuthCalls() {
-        return authCalls.get();
+        return authCalls;
     }
 
     private static ObjectNode parseQuery(String query) {
@@ -185,9 +184,8 @@ public class PreservicaApiClient {
     private HttpResponse<String> get(String uri) {
         boolean loggedInAgain = false;
         for (int attempt = 1; ; attempt++) {
-            String usedToken = currentToken();
             HttpRequest request = HttpRequest.newBuilder(URI.create(uri))
-                    .header("Preservica-Access-Token", usedToken)
+                    .header("Preservica-Access-Token", currentToken())
                     .header("Accept", "application/json")
                     .timeout(Duration.ofMinutes(2))
                     .GET().build();
@@ -195,7 +193,7 @@ public class PreservicaApiClient {
                 HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
                 int status = response.statusCode();
                 if (status == 401 && !loggedInAgain) {
-                    login(usedToken);
+                    login();
                     loggedInAgain = true;
                     attempt--;
                     continue;
@@ -217,30 +215,26 @@ public class PreservicaApiClient {
         }
     }
 
-    private synchronized String currentToken() {
+    private String currentToken() {
         if (token == null) {
-            login(null);
+            login();
         } else if (Instant.now().isAfter(expiresAt)) {
             refresh();
         }
         return token;
     }
 
-    // Only log in again if no other thread has done so since the token was used
-    private synchronized void login(String rejectedToken) {
-        if (token != null && !token.equals(rejectedToken)) {
-            return;
-        }
+    private void login() {
         String form = "username=" + urlEncode(search.getUsername()) + "&password=" + urlEncode(search.getPassword());
-        authCalls.incrementAndGet();
+        authCalls++;
         if (!storeToken(post("/api/accesstoken/login", form, null))) {
             throw new InternalServiceException("Login to Preservica at " + baseUrl + " failed");
         }
         log.debug("Logged in to Preservica at {}", baseUrl);
     }
 
-    private synchronized void refresh() {
-        authCalls.incrementAndGet();
+    private void refresh() {
+        authCalls++;
         try {
             if (storeToken(post("/api/accesstoken/refresh", "refreshToken=" + urlEncode(refreshToken), token))) {
                 log.debug("Refreshed Preservica access token");
@@ -250,8 +244,7 @@ public class PreservicaApiClient {
         } catch (InternalServiceException e) {
             log.info("Refreshing the Preservica access token failed, logging in again", e);
         }
-        token = null;
-        login(null);
+        login();
     }
 
     private HttpResponse<String> post(String path, String form, String accessToken) {
