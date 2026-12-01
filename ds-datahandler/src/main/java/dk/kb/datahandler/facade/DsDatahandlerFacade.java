@@ -124,7 +124,7 @@ public class DsDatahandlerFacade {
         try {
             solrIndexResponse = SolrUtils.indexOrigin(origin, 0L);
 
-            updateJob(jobDto, JobStatusDto.COMPLETED, null, OffsetDateTime.now(ZoneOffset.UTC), solrIndexResponse.getAllDocumentsIndexed().intValue(), null);
+            completeIndexJob(jobDto, solrIndexResponse);
         } catch(Exception e) {
             updateJob(jobDto, JobStatusDto.FAILED, e.getMessage(), OffsetDateTime.now(ZoneOffset.UTC), null, null);
 
@@ -156,7 +156,7 @@ public class DsDatahandlerFacade {
         try {
             solrIndexResponse = SolrUtils.indexOrigin(origin, lastStorageModifiedTime);
 
-            updateJob(jobDto, JobStatusDto.COMPLETED, null, OffsetDateTime.now(ZoneOffset.UTC), solrIndexResponse.getAllDocumentsIndexed().intValue(), null);
+            completeIndexJob(jobDto, solrIndexResponse);
         } catch (Exception e) {
             updateJob(jobDto, JobStatusDto.FAILED, e.getMessage(), OffsetDateTime.now(ZoneOffset.UTC), null, null);
 
@@ -549,6 +549,26 @@ public class DsDatahandlerFacade {
         jobDto.setId(jobId);
 
         return jobDto;
+    }
+
+   /**
+    * Record the outcome of a solr indexing job.
+    * <p>
+    * A run that skipped records is reported as FAILED. The records are not in the index, and mTime has moved
+    * past them, so a delta index will not pick them up again.
+    *
+    * @param jobDto            the job to close.
+    * @param solrIndexResponse the result of the indexing run.
+    */
+   private static void completeIndexJob(JobDto jobDto, SolrIndexResponse solrIndexResponse) {
+        long failedRecords = solrIndexResponse.getFailedRecords();
+        JobStatusDto status = failedRecords > 0 ? JobStatusDto.FAILED : JobStatusDto.COMPLETED;
+        String message = failedRecords == 0 ? null
+                : failedRecords + " record(s) could not be indexed and were skipped. "
+                  + "See the log for the record ids and the responses from ds-present and solr.";
+
+        updateJob(jobDto, status, message, OffsetDateTime.now(ZoneOffset.UTC),
+                solrIndexResponse.getAllDocumentsIndexed().intValue(), null);
     }
 
     /**

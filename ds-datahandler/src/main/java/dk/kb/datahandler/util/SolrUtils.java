@@ -217,6 +217,9 @@ public class SolrUtils {
         log.info("Solr index completed for origin: '{}', mTime: {}, #docs: {}, #deleted: {}, #failed records: {}",
                 origin, mTime, documents, deletedRecords, failedRecords);
 
+        finalResponse.setDeletedRecords(deletedRecords);
+        finalResponse.setFailedRecords(failedRecords);
+
         //Only build suggest for full index
         if (requestedSinceTime == null || requestedSinceTime == 0) {
             log.info("Started building solr suggest-index (full index). Added document#=:"+finalResponse.getAllDocumentsIndexed());

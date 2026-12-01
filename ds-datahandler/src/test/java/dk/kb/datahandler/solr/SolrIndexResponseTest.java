@@ -35,7 +35,7 @@ public class SolrIndexResponseTest {
             SolrUtils.updateFinalResponse(response, indexResponse, documents);
         }
 
-        assertEquals("SolrIndexResponse{combinedQTime=2860, allDocumentsIndexed=1231516, lastResponseHeader=SolrResponseHeader{rf=1, status=0, qTime=12}}",
+        assertEquals("SolrIndexResponse{combinedQTime=2860, allDocumentsIndexed=1231516, deletedRecords=0, failedRecords=0, lastResponseHeader=SolrResponseHeader{rf=1, status=0, qTime=12}}",
                     indexResponse.toString());
     }
 }
