@@ -19,15 +19,15 @@ OTEL_INPUT_TYPE="org.graylog.inputs.otel.OTelGrpcInput"
 SERVICE_NAME_FIELD="otel_resource_attributes_service_name"
 
 api() {
-  curl --silent --show-error --user "$GRAYLOG_AUTH" --header 'Accept: application/json' --header 'X-Requested-By: graylog-init' "$@"
+  curl --silent --show-error --user "${GRAYLOG_AUTH}" --header 'Accept: application/json' --header 'X-Requested-By: graylog-init' "${@}"
 }
 
 wait_for_api() {
-  echo "Waiting for the Graylog API at $GRAYLOG_URL ..."
+  echo "Waiting for the Graylog API at ${GRAYLOG_URL} ..."
   i=0
-  until api --output /dev/null --fail "$GRAYLOG_URL/api/system/inputs" 2>/dev/null; do
+  until api --output /dev/null --fail "${GRAYLOG_URL}/api/system/inputs" 2>/dev/null; do
     i=$((i + 1))
-    if [ "$i" -ge 120 ]; then
+    if [ "${i}" -ge 120 ]; then
       echo "Graylog API not ready after 10 minutes, giving up." >&2
       exit 1
     fi
@@ -36,14 +36,14 @@ wait_for_api() {
 }
 
 create_otel_input() {
-  if api "$GRAYLOG_URL/api/system/inputs" | grep -q "\"$OTEL_INPUT_TYPE\""; then
+  if api "${GRAYLOG_URL}/api/system/inputs" | grep -q "\"${OTEL_INPUT_TYPE}\""; then
     echo "OpenTelemetry (gRPC) input already exists."
     return
   fi
   echo "Creating OpenTelemetry (gRPC) input on port 4317 (plaintext, no TLS) ..."
-  api --fail --output /dev/null --request POST --header 'Content-Type: application/json' "$GRAYLOG_URL/api/system/inputs" --data '{
+  api --fail --output /dev/null --request POST --header 'Content-Type: application/json' "${GRAYLOG_URL}/api/system/inputs" --data '{
     "title": "OpenTelemetry (gRPC)",
-    "type": "'"$OTEL_INPUT_TYPE"'",
+    "type": "'"${OTEL_INPUT_TYPE}"'",
     "global": true,
     "configuration": {
       "bind_address": "0.0.0.0",
@@ -56,7 +56,7 @@ create_otel_input() {
 }
 
 default_index_set_id() {
-  api --fail "$GRAYLOG_URL/api/system/indices/index_sets" \
+  api --fail "${GRAYLOG_URL}/api/system/indices/index_sets" \
     | tr ',{' '\n\n' \
     | awk -F'"' '/^"id":/ { id = $4 } /^"default":true/ { print id; exit }'
 }
@@ -64,43 +64,43 @@ default_index_set_id() {
 # Creates a stream named after the service, holding the messages whose service.name matches.
 # Matches are removed from the Default Stream, so each service's logs are kept apart.
 create_service_stream() {
-  service="$1"
-  if api "$GRAYLOG_URL/api/streams" | grep -q "\"title\":\"$service\""; then
-    echo "Stream '$service' already exists."
+  service="${1}"
+  if api "${GRAYLOG_URL}/api/streams" | grep -q "\"title\":\"${service}\""; then
+    echo "Stream '${service}' already exists."
     return
   fi
   index_set_id="$(default_index_set_id)"
-  if [ -z "$index_set_id" ]; then
-    echo "Could not find the default index set, cannot create stream '$service'." >&2
+  if [ -z "${index_set_id}" ]; then
+    echo "Could not find the default index set, cannot create stream '${service}'." >&2
     exit 1
   fi
-  echo "Creating stream '$service' ($SERVICE_NAME_FIELD = $service) ..."
-  stream_id="$(api --fail --request POST --header 'Content-Type: application/json' "$GRAYLOG_URL/api/streams" --data '{
-    "title": "'"$service"'",
-    "description": "Logs from the '"$service"' service (OpenTelemetry service.name = '"$service"')",
+  echo "Creating stream '${service}' (${SERVICE_NAME_FIELD} = ${service}) ..."
+  stream_id="$(api --fail --request POST --header 'Content-Type: application/json' "${GRAYLOG_URL}/api/streams" --data '{
+    "title": "'"${service}"'",
+    "description": "Logs from the '"${service}"' service (OpenTelemetry service.name = '"${service}"')",
     "matching_type": "AND",
     "remove_matches_from_default_stream": true,
-    "index_set_id": "'"$index_set_id"'",
+    "index_set_id": "'"${index_set_id}"'",
     "rules": [
-      { "field": "'"$SERVICE_NAME_FIELD"'", "type": 1, "value": "'"$service"'", "inverted": false }
+      { "field": "'"${SERVICE_NAME_FIELD}"'", "type": 1, "value": "'"${service}"'", "inverted": false }
     ]
   }' | sed --quiet 's/.*"stream_id":"\([^"]*\)".*/\1/p')"
-  if [ -z "$stream_id" ]; then
-    echo "Creating stream '$service' failed." >&2
+  if [ -z "${stream_id}" ]; then
+    echo "Creating stream '${service}' failed." >&2
     exit 1
   fi
   # New streams are created paused; start it so it receives messages.
-  api --fail --output /dev/null --request POST "$GRAYLOG_URL/api/streams/$stream_id/resume"
-  echo "Stream '$service' created and started."
+  api --fail --output /dev/null --request POST "${GRAYLOG_URL}/api/streams/${stream_id}/resume"
+  echo "Stream '${service}' created and started."
 }
 
 wait_for_api
 create_otel_input
 
-if [ "$#" -eq 0 ]; then
+if [ "${#}" -eq 0 ]; then
   echo "No services given, no streams created."
 fi
 
-for service in "$@"; do
-  create_service_stream "$service"
+for service in "${@}"; do
+  create_service_stream "${service}"
 done
