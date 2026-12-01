@@ -117,7 +117,10 @@ services:
     # service, e.g. [ "bff", "ds-storage" ]. Add a service when it starts sending logs to Graylog.
     command: [ "bff" ]
     environment:
+      # Graylog's address inside graylog_network (container port, not x-graylog-port)
       GRAYLOG_URL: http://graylog:9000
+      # user:password for the Graylog API; the admin password matches GRAYLOG_ROOT_PASSWORD_SHA2
+      GRAYLOG_AUTH: admin:admin
     volumes:
       - ./conf/graylog/init-graylog.sh:/init-graylog.sh:ro
     networks:
