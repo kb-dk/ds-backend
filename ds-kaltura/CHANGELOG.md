@@ -13,6 +13,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `DsKalturaClient.deleteEntry`. Throws if Kaltura does not delete the entry. An entry that does not exist counts as deleted.
 - `EntryStatusStubKalturaClient` for mocking Kaltura server responses when testing fetching entry status.
 
+## [9.0.1](https://github.com/kb-dk/ds-backend/releases/tag/v9.0.1) - 2026-11-23
+
 ## [9.0.0](https://github.com/kb-dk/ds-backend/releases/tag/v9.0.0) - 2026-11-13
 
 ## [8.0.2](https://github.com/kb-dk/ds-backend/releases/tag/v8.0.2) - 2026-10-26

@@ -9,6 +9,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Added endpoint `POST /summaries` that calls `ds-storage` via DsStorageClient that fetch
+  `latestCreatedSummary` timestamp (can be null) in our `summaries` table, then `ds-datahandler` uses the
+  fetched `latestCreatedRerunCluster` timestamp to fetch all new rows (unique `file_id`) from remote `p3summaries`
+  database in table `summaries` table and convert it to a list of `SummaryRequestDto`, and sends it to `ds-storage`,
+  that saves it in our `summaries` table, update `mtime` in `ds_records` table and return number of rows inserted or
+  updated in `summaries` table in a `RecordsCountDto` object to `ds-datahandler`, that saves the number in `jobs`
+  table.
+- Added new database connection to remote `p3summaries` database. OPS need to add extra database connection properties
+  in `ds-datahandler-application.properties` file.
 - `/kaltura/validate` checks the kalturaIds of `ds.tv` and `ds.radio` records against Kaltura. Entries still
   being processed (`IMPORT`, `PRECONVERT`, `PENDING`) or waiting for moderation are skipped. Entries that Kaltura
   failed or rejected are kept and the kalturaId is marked `ERROR_KALTURA_TRANSCODING`, `ERROR_KALTURA_IMPORT`,
@@ -19,6 +28,41 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   records are uploaded again by `/kaltura/deltaupload`.
 - `/kaltura/validate` and `/kaltura/deltaupload` can not run at the same time. Starting one while the other is
   running is rejected. A dry run of `/kaltura/validate` is not blocked and does not block.
+
+### Changed
+
+- Rename method `latestCreated` to `latestCreatedRerunCluster` so it does not collide when `summaries` is implemented.
+- Renamed endpoint `POST rerun-cluster` -> `POST rerun-clusters`.
+- Renamed config `db_p3rerun` -> `db_p3reruns`. Remember to inform OPS about it.
+- Use keyset pagination to only fetch 1000 rows from foreign database at a time for `rerun_cluster` in a loop.
+
+## [9.0.1](https://github.com/kb-dk/ds-backend/releases/tag/v9.0.1) - 2026-11-23
+
+### Changed
+
+- Replaced the `kb-util`/`AutoYAML`-based configuration with [SmallRye Config](https://smallrye.io/smallrye-config/),
+  a standalone (non-Quarkus) MicroProfile Config implementation. The previous setup merged several YAML files
+  found via a glob (`*-behaviour.yaml` + `*-environment.yaml`) at startup, which had become confusing and hard
+  to maintain - it was often unclear which file a given value actually came from.
+- Exactly one YAML configuration file is now loaded - no more glob/wildcard merging of multiple files. Its path
+  must be declared explicitly via the `application-config` entry in the Tomcat context file; wildcards are not
+  supported.
+- All per-environment overrides and secrets must now also be declared in the Tomcat context file, via a new
+  `application-properties-config` entry pointing at a `.properties` file (see
+  `ds-datahandler-application.properties.SAMPLE`). Anything that used to live in the old `*-environment.yaml`
+  must be moved into this file, or it will silently stop being read.
+- New context file block (`conf/ocp/ds-datahandler.xml`):
+
+  ```xml
+  <Environment name="application-config"
+      value="${user.home}/services/conf/ds-datahandler-behaviour.yaml"
+      type="java.lang.String"
+      override="false"/>
+  <Environment name="application-properties-config"
+      value="${user.home}/services/conf/ds-datahandler-application.properties"
+      type="java.lang.String"
+      override="false"/>
+  ```
 
 ## [9.0.0](https://github.com/kb-dk/ds-backend/releases/tag/v9.0.0) - 2026-11-13
 
@@ -36,11 +80,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Added endpoint `POST /rerun_clusters` that calls `ds-storage` via DsStorageClient that fetch `latestCreated` timestamp
   (can be null) in our `rerun_cluster` table, then `ds-datahandler` uses the fetched `latestCreated` timestamp to fetch
-  all new rows (unique `file_id`) from remote `p3rerun` database in table `clusters` table and convert it to a list of
+  all new rows (unique `file_id`) from remote `p3reruns` database in table `clusters` table and convert it to a list of
   `RerunClusterRequestDto`, and sends it to `ds-storage`, that saves it in our `rerun_clusters` table, update `mtime` in
   `ds_records` table and return number of rows inserted or updated in `rerun_clusters` table in a `RecordsCountDto`
   object to `ds-datahandler`, that saves the number in `jobs` table.
-- Added new database connection to remote `p3rerun` database. OPS need to add extra database connection properties in
+- Added new database connection to remote `p3reruns` database. OPS need to add extra database connection properties in
   `ds-datahandler-*.yaml` file.
 
 ### Changed
