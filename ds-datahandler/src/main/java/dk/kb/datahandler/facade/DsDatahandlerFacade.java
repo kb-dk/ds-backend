@@ -554,7 +554,7 @@ public class DsDatahandlerFacade {
     }
 
     public static JobDto startJob(TypeDto typeDto, CategoryDto categoryDto, String source, OffsetDateTime modifiedTimeFrom, String user){
-        return startJob(typeDto, categoryDto, source, modifiedTimeFrom, user, new ArrayList<>());
+        return startJob(typeDto, categoryDto, source, modifiedTimeFrom, user, List.of());
     }
 
     /**
