@@ -16,6 +16,7 @@ import org.mockito.MockedStatic;
 import org.mockito.stubbing.OngoingStubbing;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 
@@ -66,7 +67,7 @@ class KalturaValidationUnitTest {
     // ─── validateKalturaIds ────────────────────────────────────────────────────
 
     @Test
-    void testValidateKalturaIds_whenStorageHasNoRecords_thenNoRecordIsCleared() {
+    void validateKalturaIds_whenStorageHasNoRecords_thenNoRecordIsCleared() {
         // Arrange
         try (MockedConstruction<DsStorageClient> ignored = mockStorage()) {
             // Act
@@ -79,7 +80,7 @@ class KalturaValidationUnitTest {
     }
 
     @Test
-    void testValidateKalturaIds_whenEntryIsReady_thenRecordIsNotCleared() {
+    void validateKalturaIds_whenEntryIsReady_thenRecordIsNotCleared() {
         // Arrange
 
         DsRecordMinimalDto record = new DsRecordMinimalDto();
@@ -105,7 +106,7 @@ class KalturaValidationUnitTest {
     }
 
     @Test
-    void testValidateKalturaIds_whenEntryHasNoContent_thenEntryIsDeletedAndKalturaIdIsCleared() {
+    void validateKalturaIds_whenEntryHasNoContent_thenEntryIsDeletedAndKalturaIdIsCleared() {
         // Arrange
         DsRecordMinimalDto record = new DsRecordMinimalDto();
         record.setId(ID);
@@ -132,7 +133,7 @@ class KalturaValidationUnitTest {
     }
 
     @Test
-    void testValidateKalturaIds_whenEntryErrorConverting_thenKalturaIdIsMarkedWithTranscodingError() {
+    void validateKalturaIds_whenEntryErrorConverting_thenKalturaIdIsMarkedWithTranscodingError() {
         // Arrange
         DsRecordMinimalDto record = new DsRecordMinimalDto();
         record.setId(ID);
@@ -158,7 +159,7 @@ class KalturaValidationUnitTest {
     }
 
     @Test
-    void testValidateKalturaIds_whenEntryErrorImporting_thenKalturaIdIsMarkedWithImportError() {
+    void validateKalturaIds_whenEntryErrorImporting_thenKalturaIdIsMarkedWithImportError() {
         // Arrange
         DsRecordMinimalDto record = new DsRecordMinimalDto();
         record.setId(ID);
@@ -184,7 +185,7 @@ class KalturaValidationUnitTest {
     }
 
     @Test
-    void testValidateKalturaIds_whenEntryBlocked_thenKalturaIdIsMarkedWithBlockedError() {
+    void validateKalturaIds_whenEntryBlocked_thenKalturaIdIsMarkedWithBlockedError() {
         // Arrange
         DsRecordMinimalDto record = new DsRecordMinimalDto();
         record.setId(ID);
@@ -210,7 +211,7 @@ class KalturaValidationUnitTest {
     }
 
     @Test
-    void testValidateKalturaIds_whenEntryScanFailure_thenKalturaIdIsMarkedWithScanError() {
+    void validateKalturaIds_whenEntryScanFailure_thenKalturaIdIsMarkedWithScanError() {
         // Arrange
         DsRecordMinimalDto record = new DsRecordMinimalDto();
         record.setId(ID);
@@ -236,7 +237,7 @@ class KalturaValidationUnitTest {
     }
 
     @Test
-    void testValidateKalturaIds_whenEntryInfected_thenKalturaIdIsMarkedWithScanError() {
+    void validateKalturaIds_whenEntryInfected_thenKalturaIdIsMarkedWithScanError() {
         // Arrange
         DsRecordMinimalDto record = new DsRecordMinimalDto();
         record.setId(ID);
@@ -262,7 +263,7 @@ class KalturaValidationUnitTest {
     }
 
     @Test
-    void testValidateKalturaIds_whenEntryImporting_thenRecordIsSkipped() {
+    void validateKalturaIds_whenEntryImporting_thenRecordIsSkipped() {
         // Arrange
         DsRecordMinimalDto record = new DsRecordMinimalDto();
         record.setId(ID);
@@ -288,7 +289,7 @@ class KalturaValidationUnitTest {
     }
 
     @Test
-    void testValidateKalturaIds_whenEntryPreconvert_thenRecordIsSkipped() {
+    void validateKalturaIds_whenEntryPreconvert_thenRecordIsSkipped() {
         // Arrange
         DsRecordMinimalDto record = new DsRecordMinimalDto();
         record.setId(ID);
@@ -314,7 +315,7 @@ class KalturaValidationUnitTest {
     }
 
     @Test
-    void testValidateKalturaIds_whenEntryPending_thenRecordIsSkipped() {
+    void validateKalturaIds_whenEntryPending_thenRecordIsSkipped() {
         // Arrange
         DsRecordMinimalDto record = new DsRecordMinimalDto();
         record.setId(ID);
@@ -340,7 +341,7 @@ class KalturaValidationUnitTest {
     }
 
     @Test
-    void testValidateKalturaIds_whenEntryWaitingForModeration_thenRecordIsSkipped() {
+    void validateKalturaIds_whenEntryWaitingForModeration_thenRecordIsSkipped() {
         // Arrange
         DsRecordMinimalDto record = new DsRecordMinimalDto();
         record.setId(ID);
@@ -366,7 +367,7 @@ class KalturaValidationUnitTest {
     }
 
     @Test
-    void testValidateKalturaIds_whenEntryHasUnhandledStatus_thenRecordIsSkipped() {
+    void validateKalturaIds_whenEntryHasUnhandledStatus_thenRecordIsSkipped() {
         // Arrange
         // DELETED is the only status without an action. Kaltura should not return it, as deleted entries are
         // filtered out, but any status the job does not handle must never cause a delete.
@@ -394,7 +395,7 @@ class KalturaValidationUnitTest {
     }
 
     @Test
-    void testValidateKalturaIds_whenEntryDoesNotExistInKaltura_thenKalturaIdIsClearedWithoutDelete() {
+    void validateKalturaIds_whenEntryDoesNotExistInKaltura_thenKalturaIdIsClearedWithoutDelete() {
         // Arrange
         DsRecordMinimalDto record = new DsRecordMinimalDto();
         record.setId(ID);
@@ -420,7 +421,7 @@ class KalturaValidationUnitTest {
     }
 
     @Test
-    void testValidateKalturaIds_whenMultipleDocuments_thenAccumulatesCount() {
+    void validateKalturaIds_whenMultipleDocuments_thenAccumulatesCount() {
         // Arrange
         DsRecordMinimalDto record1 = new DsRecordMinimalDto();
         record1.setId("id-1");
@@ -457,7 +458,7 @@ class KalturaValidationUnitTest {
     }
 
     @Test
-    void testValidateKalturaIds_whenFetchStorageRecordsThrows_thenThrowsInternalServiceException() {
+    void validateKalturaIds_whenFetchStorageRecordsThrows_thenThrowsInternalServiceException() {
         // Arrange
         String expectedMessage = "Storage is down";
 
@@ -471,7 +472,7 @@ class KalturaValidationUnitTest {
     }
 
     @Test
-    void testValidateKalturaIds_whenGetEntryStatusesThrows_thenThrowsInternalServiceException() {
+    void validateKalturaIds_whenGetEntryStatusesThrows_thenThrowsInternalServiceException() {
         // Arrange
         DsRecordMinimalDto record = new DsRecordMinimalDto();
         record.setId(ID);
@@ -491,7 +492,7 @@ class KalturaValidationUnitTest {
     }
 
     @Test
-    void testValidateKalturaIds_whenGetEntryStatusesThrows_thenMessageNamesMTimeTheBatchWasFetchedFrom() {
+    void validateKalturaIds_whenGetEntryStatusesThrows_thenMessageNamesMTimeTheBatchWasFetchedFrom() {
         // Arrange
         DsRecordMinimalDto first = new DsRecordMinimalDto();
         first.setId("record-1");
@@ -522,7 +523,7 @@ class KalturaValidationUnitTest {
     }
 
     @Test
-    void testValidateKalturaIds_whenKalturaIdIsMissingBlankOrErrorMarkerOrReferenceIdMissing_thenRecordIsSkipped() {
+    void validateKalturaIds_whenKalturaIdIsMissingBlankOrErrorMarkerOrReferenceIdMissing_thenRecordIsSkipped() {
         // Arrange
         // Storage returns every record of the origin, so the job must filter out the ones it can not validate.
         DsRecordMinimalDto blank = new DsRecordMinimalDto();
@@ -564,7 +565,7 @@ class KalturaValidationUnitTest {
     }
 
     @Test
-    void testValidateKalturaIds_whenEntryMissingFromBatchButReady_thenRecordIsNotCleared() {
+    void validateKalturaIds_whenEntryMissingFromBatchButReady_thenRecordIsNotCleared() {
         // Since Kaltura media.list can not be trusted to always return all ID's, each missing entry must be double
         // checked separately with media.get.
 
@@ -591,7 +592,7 @@ class KalturaValidationUnitTest {
     }
 
     @Test
-    void testValidateKalturaIds_whenFallbackGetEntryStatusThrows_thenThrowsInternalServiceException() {
+    void validateKalturaIds_whenFallbackGetEntryStatusThrows_thenThrowsInternalServiceException() {
         // Arrange
         DsRecordMinimalDto record = new DsRecordMinimalDto();
         record.setId(ID);
@@ -612,7 +613,7 @@ class KalturaValidationUnitTest {
     }
 
     @Test
-    void testValidateKalturaIds_whenDryRun_thenNothingIsDeletedOrCleared() {
+    void validateKalturaIds_whenDryRun_thenNothingIsDeletedOrCleared() {
         // Arrange
         DsRecordMinimalDto notReady = new DsRecordMinimalDto();
         notReady.setId("record-1");
@@ -643,7 +644,7 @@ class KalturaValidationUnitTest {
     }
 
     @Test
-    void testValidateKalturaIds_whenDryRunAndEntryReady_thenNothingWouldBeCleared() {
+    void validateKalturaIds_whenDryRunAndEntryReady_thenNothingWouldBeCleared() {
         // Arrange
         DsRecordMinimalDto record = new DsRecordMinimalDto();
         record.setId(ID);
@@ -667,7 +668,7 @@ class KalturaValidationUnitTest {
     }
 
     @Test
-    void testValidateKalturaIds_thenPagesEachOriginFromLastMTime() {
+    void validateKalturaIds_thenPagesEachOriginFromLastMTime() {
         // Arrange
         DsRecordMinimalDto first = new DsRecordMinimalDto();
         first.setId("record-1");
@@ -704,7 +705,7 @@ class KalturaValidationUnitTest {
     // ─── validateRecord ──────────────────────────────────────────────────────
 
     @Test
-    void testValidateRecord_whenEntryMissingFromBatch_thenFallbackLookupIsCounted() {
+    void validateRecord_whenEntryMissingFromBatch_thenFallbackLookupIsCounted() {
         // Arrange
         ValidationSummary summary = new ValidationSummary();
         service.when(() -> KalturaValidationJob.getEntryStatus(KALTURA_ID)).thenReturn(EntryStatus.READY);
@@ -718,7 +719,7 @@ class KalturaValidationUnitTest {
     }
 
     @Test
-    void testValidateRecord_whenEntryFoundInBatch_thenNoFallbackLookup() {
+    void validateRecord_whenEntryFoundInBatch_thenNoFallbackLookup() {
         // Arrange
         ValidationSummary summary = new ValidationSummary();
 
@@ -731,7 +732,7 @@ class KalturaValidationUnitTest {
     }
 
     @Test
-    void testValidateRecord_whenEntryIsStillProcessing_thenSkippedIsCounted() {
+    void validateRecord_whenEntryIsStillProcessing_thenSkippedIsCounted() {
         // Arrange
         ValidationSummary summary = new ValidationSummary();
 
@@ -744,7 +745,7 @@ class KalturaValidationUnitTest {
     }
 
     @Test
-    void testValidateRecord_whenEntryHasUnhandledStatus_thenSkippedIsCounted() {
+    void validateRecord_whenEntryHasUnhandledStatus_thenSkippedIsCounted() {
         // Arrange
         ValidationSummary summary = new ValidationSummary();
 
@@ -757,7 +758,7 @@ class KalturaValidationUnitTest {
     }
 
     @Test
-    void testValidateRecord_whenNoContentDeleteFails_thenKalturaIdIsNotCleared() throws Exception {
+    void validateRecord_whenNoContentDeleteFails_thenKalturaIdIsNotCleared() throws Exception {
         // Arrange
         // Clearing kalturaId after a failed delete would leave the entry in Kaltura with no record pointing at it.
         ValidationSummary summary = new ValidationSummary();

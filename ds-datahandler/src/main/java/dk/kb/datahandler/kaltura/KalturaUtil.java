@@ -69,8 +69,7 @@ public class KalturaUtil {
                 return StreamErrorTypeDto.KALTURA_IMPORT;
             case BLOCKED:
                 return StreamErrorTypeDto.KALTURA_BLOCKED;
-            case SCAN_FAILURE:
-            case INFECTED:
+            case SCAN_FAILURE, INFECTED:
                 return StreamErrorTypeDto.KALTURA_SCAN;
             default:
                 return null;

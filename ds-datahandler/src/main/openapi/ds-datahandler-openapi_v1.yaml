@@ -285,7 +285,7 @@ paths:
       parameters:
         - name: dryRun
           in: query
-          required: false
+          required: true
           description: 'If true, nothing is changed and no job is logged. What would change is written to the service log.'
           schema:
             type: boolean
