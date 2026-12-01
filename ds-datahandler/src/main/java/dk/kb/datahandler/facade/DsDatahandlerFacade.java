@@ -330,7 +330,7 @@ public class DsDatahandlerFacade {
         OaiIdIngester ingester = new OaiIdIngester(oaiClient, filter, oaiTargetDto.getParallel(),
                                                    oaiTargetDto.getMaxFailedRecords());
 
-        JobDto jobDto = startJob(TypeDto.FULL, CategoryDto.OAI_HARVEST, oaiTargetName,
+        JobDto jobDto = startJob(TypeDto.PRESERVICA_SEARCH, CategoryDto.OAI_HARVEST, oaiTargetName,
                                  from == null ? null : from.atOffset(ZoneOffset.UTC), user);
         log.info("Starting Preservica search ingest of target '{}' from xip.updated {}{}, jobId '{}'",
                  oaiTargetName, from == null ? "start" : from, from == null ? "" : " (resumed)", jobDto.getId());

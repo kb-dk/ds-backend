@@ -212,7 +212,9 @@ paths:
 
         Only live objects are written: deletions in Preservica, and objects that stopped matching the search, are not
         detected. They arrive with the OAI delta import, which is why a run never moves the OAI datestamp forward.
-        The job finishes even if the socket is closed from the client triggering the call.
+        The job finishes even if the socket is closed from the client triggering the call. It is listed with type
+        `preservica search` and category `oai harvest`, so it cannot run at the same time as an OAI harvest of the
+        same target.
 
         After each page, the last `xip.updated` ingested is stored as the target's full ingest progress. With
         `type=resume` a stopped run continues from the stored progress; `type=full` discards it and starts from the
@@ -277,7 +279,7 @@ paths:
             than the last date_modified in the solr index will be fetched, transformed and indexed.
           required: true
           schema:
-            $ref: '#/components/schemas/Type'
+            $ref: '#/components/schemas/IndexType'
       responses:
         '200':
           description: OK.
@@ -677,6 +679,22 @@ components:
           example: '2021-01-30T08:30:00Z'
 
     Type:
+      type: string
+      description: 'The kind of job. Shown in the job list; it does not affect which jobs block each other.'
+      enum:
+        - full
+        - delta
+        - preservica search
+      x-enum-varnames:
+        - FULL
+        - DELTA
+        - PRESERVICA_SEARCH
+      x-enum-descriptions:
+        - full
+        - delta
+        - Full ingest listed with the Preservica search and fetched with OAI GetRecord
+
+    IndexType:
       type: string
       enum:
         - full
