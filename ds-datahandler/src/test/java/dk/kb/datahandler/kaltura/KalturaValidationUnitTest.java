@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
+import org.mockito.stubbing.OngoingStubbing;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
@@ -46,22 +47,35 @@ class KalturaValidationUnitTest {
         KalturaValidationJob.kalturaClient = null;
     }
 
+    /**
+     * Mock the DsStorageClient that validateKalturaIds creates. Each storage fetch returns the next batch, then an
+     * empty list, which ends the origin. All origins share the batches.
+     */
+    @SafeVarargs
+    private static MockedConstruction<DsStorageClient> mockStorage(List<DsRecordMinimalDto>... batches) {
+        return mockConstruction(DsStorageClient.class, (client, context) -> {
+            OngoingStubbing<List<DsRecordMinimalDto>> stub =
+                    when(client.getMinimalRecordsJson(anyString(), anyLong(), anyInt(), anyBoolean()));
+            for (List<DsRecordMinimalDto> batch : batches) {
+                stub = stub.thenReturn(batch);
+            }
+            stub.thenReturn(List.of());
+        });
+    }
+
     // ─── validateKalturaIds ────────────────────────────────────────────────────
 
     @Test
     void testValidateKalturaIds_whenStorageHasNoRecords_thenNoRecordIsCleared() {
         // Arrange
-        List<DsRecordMinimalDto> emptyRecords = List.of();
+        try (MockedConstruction<DsStorageClient> ignored = mockStorage()) {
+            // Act
+            int result = KalturaValidationJob.validateKalturaIds(false);
 
-        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
-                .thenReturn(emptyRecords);
-
-        // Act
-        int result = KalturaValidationJob.validateKalturaIds(false);
-
-        // Assert
-        service.verify(() -> KalturaValidationJob.getEntryStatuses(any()), never());
-        assertEquals(0, result);
+            // Assert
+            service.verify(() -> KalturaValidationJob.getEntryStatuses(any()), never());
+            assertEquals(0, result);
+        }
     }
 
     @Test
@@ -75,20 +89,19 @@ class KalturaValidationUnitTest {
         record.setmTime(1_700_000_000L);
 
         List<DsRecordMinimalDto> records = List.of(record);
-        List<DsRecordMinimalDto> emptyRecords = List.of();
 
-        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
-                .thenReturn(records, emptyRecords);
         service.when(() -> KalturaValidationJob.getEntryStatuses(List.of(KALTURA_ID)))
                 .thenReturn(Map.of(KALTURA_ID, EntryStatus.READY));
 
-        // Act
-        int result = KalturaValidationJob.validateKalturaIds(false);
+        try (MockedConstruction<DsStorageClient> ignored = mockStorage(records)) {
+            // Act
+            int result = KalturaValidationJob.validateKalturaIds(false);
 
-        // Assert
-        assertEquals(0, result);
-        service.verify(() -> KalturaValidationJob.getEntryStatus(any()), never());
-        service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
+            // Assert
+            assertEquals(0, result);
+            service.verify(() -> KalturaValidationJob.getEntryStatus(any()), never());
+            service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
+        }
     }
 
     @Test
@@ -101,15 +114,12 @@ class KalturaValidationUnitTest {
         record.setmTime(1_700_000_000L);
 
         List<DsRecordMinimalDto> records = List.of(record);
-        List<DsRecordMinimalDto> emptyRecords = List.of();
 
-        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
-                .thenReturn(records, emptyRecords);
         service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
                 .thenReturn(Map.of(KALTURA_ID, EntryStatus.NO_CONTENT));
         service.when(() -> KalturaValidationJob.deleteStream(any())).thenAnswer(inv -> null);
 
-        try (MockedConstruction<DsStorageClient> clients = mockConstruction(DsStorageClient.class)) {
+        try (MockedConstruction<DsStorageClient> clients = mockStorage(records)) {
             // Act
             int result = KalturaValidationJob.validateKalturaIds(false);
             DsStorageClient storageClient = clients.constructed().get(0);
@@ -131,14 +141,11 @@ class KalturaValidationUnitTest {
         record.setmTime(1_700_000_000L);
 
         List<DsRecordMinimalDto> records = List.of(record);
-        List<DsRecordMinimalDto> emptyRecords = List.of();
 
-        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
-                .thenReturn(records, emptyRecords);
         service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
                 .thenReturn(Map.of(KALTURA_ID, EntryStatus.ERROR_CONVERTING));
 
-        try (MockedConstruction<DsStorageClient> clients = mockConstruction(DsStorageClient.class)) {
+        try (MockedConstruction<DsStorageClient> clients = mockStorage(records)) {
             // Act
             int result = KalturaValidationJob.validateKalturaIds(false);
             DsStorageClient storageClient = clients.constructed().get(0);
@@ -160,14 +167,11 @@ class KalturaValidationUnitTest {
         record.setmTime(1_700_000_000L);
 
         List<DsRecordMinimalDto> records = List.of(record);
-        List<DsRecordMinimalDto> emptyRecords = List.of();
 
-        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
-                .thenReturn(records, emptyRecords);
         service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
                 .thenReturn(Map.of(KALTURA_ID, EntryStatus.ERROR_IMPORTING));
 
-        try (MockedConstruction<DsStorageClient> clients = mockConstruction(DsStorageClient.class)) {
+        try (MockedConstruction<DsStorageClient> clients = mockStorage(records)) {
             // Act
             int result = KalturaValidationJob.validateKalturaIds(false);
             DsStorageClient storageClient = clients.constructed().get(0);
@@ -189,14 +193,11 @@ class KalturaValidationUnitTest {
         record.setmTime(1_700_000_000L);
 
         List<DsRecordMinimalDto> records = List.of(record);
-        List<DsRecordMinimalDto> emptyRecords = List.of();
 
-        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
-                .thenReturn(records, emptyRecords);
         service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
                 .thenReturn(Map.of(KALTURA_ID, EntryStatus.BLOCKED));
 
-        try (MockedConstruction<DsStorageClient> clients = mockConstruction(DsStorageClient.class)) {
+        try (MockedConstruction<DsStorageClient> clients = mockStorage(records)) {
             // Act
             int result = KalturaValidationJob.validateKalturaIds(false);
             DsStorageClient storageClient = clients.constructed().get(0);
@@ -218,14 +219,11 @@ class KalturaValidationUnitTest {
         record.setmTime(1_700_000_000L);
 
         List<DsRecordMinimalDto> records = List.of(record);
-        List<DsRecordMinimalDto> emptyRecords = List.of();
 
-        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
-                .thenReturn(records, emptyRecords);
         service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
                 .thenReturn(Map.of(KALTURA_ID, EntryStatus.SCAN_FAILURE));
 
-        try (MockedConstruction<DsStorageClient> clients = mockConstruction(DsStorageClient.class)) {
+        try (MockedConstruction<DsStorageClient> clients = mockStorage(records)) {
             // Act
             int result = KalturaValidationJob.validateKalturaIds(false);
             DsStorageClient storageClient = clients.constructed().get(0);
@@ -247,14 +245,11 @@ class KalturaValidationUnitTest {
         record.setmTime(1_700_000_000L);
 
         List<DsRecordMinimalDto> records = List.of(record);
-        List<DsRecordMinimalDto> emptyRecords = List.of();
 
-        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
-                .thenReturn(records, emptyRecords);
         service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
                 .thenReturn(Map.of(KALTURA_ID, EntryStatus.INFECTED));
 
-        try (MockedConstruction<DsStorageClient> clients = mockConstruction(DsStorageClient.class)) {
+        try (MockedConstruction<DsStorageClient> clients = mockStorage(records)) {
             // Act
             int result = KalturaValidationJob.validateKalturaIds(false);
             DsStorageClient storageClient = clients.constructed().get(0);
@@ -276,14 +271,11 @@ class KalturaValidationUnitTest {
         record.setmTime(1_700_000_000L);
 
         List<DsRecordMinimalDto> records = List.of(record);
-        List<DsRecordMinimalDto> emptyRecords = List.of();
 
-        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
-                .thenReturn(records, emptyRecords);
         service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
                 .thenReturn(Map.of(KALTURA_ID, EntryStatus.IMPORT));
 
-        try (MockedConstruction<DsStorageClient> clients = mockConstruction(DsStorageClient.class)) {
+        try (MockedConstruction<DsStorageClient> clients = mockStorage(records)) {
             // Act
             int result = KalturaValidationJob.validateKalturaIds(false);
             DsStorageClient storageClient = clients.constructed().get(0);
@@ -305,14 +297,11 @@ class KalturaValidationUnitTest {
         record.setmTime(1_700_000_000L);
 
         List<DsRecordMinimalDto> records = List.of(record);
-        List<DsRecordMinimalDto> emptyRecords = List.of();
 
-        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
-                .thenReturn(records, emptyRecords);
         service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
                 .thenReturn(Map.of(KALTURA_ID, EntryStatus.PRECONVERT));
 
-        try (MockedConstruction<DsStorageClient> clients = mockConstruction(DsStorageClient.class)) {
+        try (MockedConstruction<DsStorageClient> clients = mockStorage(records)) {
             // Act
             int result = KalturaValidationJob.validateKalturaIds(false);
             DsStorageClient storageClient = clients.constructed().get(0);
@@ -334,14 +323,11 @@ class KalturaValidationUnitTest {
         record.setmTime(1_700_000_000L);
 
         List<DsRecordMinimalDto> records = List.of(record);
-        List<DsRecordMinimalDto> emptyRecords = List.of();
 
-        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
-                .thenReturn(records, emptyRecords);
         service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
                 .thenReturn(Map.of(KALTURA_ID, EntryStatus.PENDING));
 
-        try (MockedConstruction<DsStorageClient> clients = mockConstruction(DsStorageClient.class)) {
+        try (MockedConstruction<DsStorageClient> clients = mockStorage(records)) {
             // Act
             int result = KalturaValidationJob.validateKalturaIds(false);
             DsStorageClient storageClient = clients.constructed().get(0);
@@ -363,14 +349,11 @@ class KalturaValidationUnitTest {
         record.setmTime(1_700_000_000L);
 
         List<DsRecordMinimalDto> records = List.of(record);
-        List<DsRecordMinimalDto> emptyRecords = List.of();
 
-        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
-                .thenReturn(records, emptyRecords);
         service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
                 .thenReturn(Map.of(KALTURA_ID, EntryStatus.MODERATE));
 
-        try (MockedConstruction<DsStorageClient> clients = mockConstruction(DsStorageClient.class)) {
+        try (MockedConstruction<DsStorageClient> clients = mockStorage(records)) {
             // Act
             int result = KalturaValidationJob.validateKalturaIds(false);
             DsStorageClient storageClient = clients.constructed().get(0);
@@ -394,14 +377,11 @@ class KalturaValidationUnitTest {
         record.setmTime(1_700_000_000L);
 
         List<DsRecordMinimalDto> records = List.of(record);
-        List<DsRecordMinimalDto> emptyRecords = List.of();
 
-        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
-                .thenReturn(records, emptyRecords);
         service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
                 .thenReturn(Map.of(KALTURA_ID, EntryStatus.DELETED));
 
-        try (MockedConstruction<DsStorageClient> clients = mockConstruction(DsStorageClient.class)) {
+        try (MockedConstruction<DsStorageClient> clients = mockStorage(records)) {
             // Act
             int result = KalturaValidationJob.validateKalturaIds(false);
             DsStorageClient storageClient = clients.constructed().get(0);
@@ -423,14 +403,11 @@ class KalturaValidationUnitTest {
         record.setmTime(1_700_000_000L);
 
         List<DsRecordMinimalDto> records = List.of(record);
-        List<DsRecordMinimalDto> emptyRecords = List.of();
 
-        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
-                .thenReturn(records, emptyRecords);
         service.when(() -> KalturaValidationJob.getEntryStatuses(anyList())).thenReturn(Map.of());
         service.when(() -> KalturaValidationJob.getEntryStatus(KALTURA_ID)).thenReturn(null);
 
-        try (MockedConstruction<DsStorageClient> clients = mockConstruction(DsStorageClient.class)) {
+        try (MockedConstruction<DsStorageClient> clients = mockStorage(records)) {
             // Act
             int result = KalturaValidationJob.validateKalturaIds(false);
             DsStorageClient storageClient = clients.constructed().get(0);
@@ -459,15 +436,12 @@ class KalturaValidationUnitTest {
         List<DsRecordMinimalDto> records = List.of(
                 record1,
                 record2);
-        List<DsRecordMinimalDto> emptyRecords = List.of();
 
-        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
-                .thenReturn(records, emptyRecords);
         service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
                 .thenReturn(Map.of("kaltura-1", EntryStatus.NO_CONTENT, "kaltura-2", EntryStatus.NO_CONTENT));
         service.when(() -> KalturaValidationJob.deleteStream(any())).thenAnswer(inv -> null);
 
-        try (MockedConstruction<DsStorageClient> clients = mockConstruction(DsStorageClient.class)) {
+        try (MockedConstruction<DsStorageClient> clients = mockStorage(records)) {
             // Act
             int result = KalturaValidationJob.validateKalturaIds(false);
             DsStorageClient storageClient = clients.constructed().get(0);
@@ -486,12 +460,14 @@ class KalturaValidationUnitTest {
     void testValidateKalturaIds_whenFetchStorageRecordsThrows_thenThrowsInternalServiceException() {
         // Arrange
         String expectedMessage = "Storage is down";
-        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
-                .thenThrow(new RuntimeException(expectedMessage));
 
-        // Act and Assert
-        Exception exception = assertThrows(InternalServiceException.class, () -> KalturaValidationJob.validateKalturaIds(false));
-        assertEquals(expectedMessage, exception.getCause().getMessage());
+        try (MockedConstruction<DsStorageClient> ignored = mockConstruction(DsStorageClient.class, (client, context) ->
+                when(client.getMinimalRecordsJson(anyString(), anyLong(), anyInt(), anyBoolean()))
+                        .thenThrow(new RuntimeException(expectedMessage)))) {
+            // Act and Assert
+            Exception exception = assertThrows(InternalServiceException.class, () -> KalturaValidationJob.validateKalturaIds(false));
+            assertEquals(expectedMessage, exception.getCause().getMessage());
+        }
     }
 
     @Test
@@ -505,13 +481,13 @@ class KalturaValidationUnitTest {
 
         List<DsRecordMinimalDto> records = List.of(record);
 
-        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
-                .thenReturn(records);
         service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
                 .thenThrow(new RuntimeException("Kaltura API error"));
 
-        // Act and Assert
-        assertThrows(InternalServiceException.class, () -> KalturaValidationJob.validateKalturaIds(false));
+        try (MockedConstruction<DsStorageClient> ignored = mockStorage(records)) {
+            // Act and Assert
+            assertThrows(InternalServiceException.class, () -> KalturaValidationJob.validateKalturaIds(false));
+        }
     }
 
     @Test
@@ -528,20 +504,21 @@ class KalturaValidationUnitTest {
         second.setKalturaId("kaltura-2");
         second.setmTime(200L);
 
-        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), eq("ds.tv"), eq(0L), anyInt()))
-                .thenReturn(List.of(first));
-        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), eq("ds.tv"), eq(100L), anyInt()))
-                .thenReturn(List.of(second));
         service.when(() -> KalturaValidationJob.getEntryStatuses(List.of("kaltura-1")))
                 .thenReturn(Map.of("kaltura-1", EntryStatus.READY));
         service.when(() -> KalturaValidationJob.getEntryStatuses(List.of("kaltura-2")))
                 .thenThrow(new RuntimeException("Kaltura API error"));
 
-        // Act
-        Exception exception = assertThrows(InternalServiceException.class, () -> KalturaValidationJob.validateKalturaIds(false));
+        try (MockedConstruction<DsStorageClient> ignored = mockConstruction(DsStorageClient.class, (client, context) -> {
+            when(client.getMinimalRecordsJson(eq("ds.tv"), eq(0L), anyInt(), anyBoolean())).thenReturn(List.of(first));
+            when(client.getMinimalRecordsJson(eq("ds.tv"), eq(100L), anyInt(), anyBoolean())).thenReturn(List.of(second));
+        })) {
+            // Act
+            Exception exception = assertThrows(InternalServiceException.class, () -> KalturaValidationJob.validateKalturaIds(false));
 
-        // Assert
-        assertTrue(exception.getMessage().endsWith("batch after mTime=100"), exception.getMessage());
+            // Assert
+            assertTrue(exception.getMessage().endsWith("batch after mTime=100"), exception.getMessage());
+        }
     }
 
     @Test
@@ -572,18 +549,18 @@ class KalturaValidationUnitTest {
         noReferenceId.setKalturaId("kaltura-5");
         noReferenceId.setmTime(1_700_000_000L);
 
-        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
-                .thenReturn(List.of(blank, valid, noKalturaId, uploadError, noReferenceId), List.of());
         service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
                 .thenReturn(Map.of("kaltura-2", EntryStatus.READY));
 
-        // Act
-        int result = KalturaValidationJob.validateKalturaIds(false);
+        try (MockedConstruction<DsStorageClient> ignored = mockStorage(List.of(blank, valid, noKalturaId, uploadError, noReferenceId))) {
+            // Act
+            int result = KalturaValidationJob.validateKalturaIds(false);
 
-        // Assert
-        assertEquals(0, result);
-        service.verify(() -> KalturaValidationJob.getEntryStatuses(List.of("kaltura-2")), times(1));
-        service.verify(() -> KalturaValidationJob.getEntryStatus(any()), never());
+            // Assert
+            assertEquals(0, result);
+            service.verify(() -> KalturaValidationJob.getEntryStatuses(List.of("kaltura-2")), times(1));
+            service.verify(() -> KalturaValidationJob.getEntryStatus(any()), never());
+        }
     }
 
     @Test
@@ -599,19 +576,18 @@ class KalturaValidationUnitTest {
         record.setmTime(1_700_000_000L);
 
         List<DsRecordMinimalDto> records = List.of(record);
-        List<DsRecordMinimalDto> emptyRecords = List.of();
 
-        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
-                .thenReturn(records, emptyRecords);
         service.when(() -> KalturaValidationJob.getEntryStatuses(anyList())).thenReturn(Map.of());
         service.when(() -> KalturaValidationJob.getEntryStatus(KALTURA_ID)).thenReturn(EntryStatus.READY);
 
-        // Act
-        int result = KalturaValidationJob.validateKalturaIds(false);
+        try (MockedConstruction<DsStorageClient> ignored = mockStorage(records)) {
+            // Act
+            int result = KalturaValidationJob.validateKalturaIds(false);
 
-        // Assert
-        assertEquals(0, result);
-        service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
+            // Assert
+            assertEquals(0, result);
+            service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
+        }
     }
 
     @Test
@@ -625,14 +601,14 @@ class KalturaValidationUnitTest {
 
         List<DsRecordMinimalDto> records = List.of(record);
 
-        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
-                .thenReturn(records);
         service.when(() -> KalturaValidationJob.getEntryStatuses(anyList())).thenReturn(Map.of());
         service.when(() -> KalturaValidationJob.getEntryStatus(KALTURA_ID))
                 .thenThrow(new RuntimeException("Kaltura API error"));
 
-        // Act and Assert
-        assertThrows(InternalServiceException.class, () -> KalturaValidationJob.validateKalturaIds(false));
+        try (MockedConstruction<DsStorageClient> ignored = mockStorage(records)) {
+            // Act and Assert
+            assertThrows(InternalServiceException.class, () -> KalturaValidationJob.validateKalturaIds(false));
+        }
     }
 
     @Test
@@ -649,15 +625,12 @@ class KalturaValidationUnitTest {
         notFound.setKalturaId("kaltura-2");
         notFound.setmTime(1_700_000_000L);
         List<DsRecordMinimalDto> records = List.of(notReady, notFound);
-        List<DsRecordMinimalDto> emptyRecords = List.of();
 
-        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
-                .thenReturn(records, emptyRecords);
         service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
                 .thenReturn(Map.of("kaltura-1", EntryStatus.ERROR_CONVERTING));
         service.when(() -> KalturaValidationJob.getEntryStatus("kaltura-2")).thenReturn(null);
 
-        try (MockedConstruction<DsStorageClient> clients = mockConstruction(DsStorageClient.class)) {
+        try (MockedConstruction<DsStorageClient> clients = mockStorage(records)) {
             // Act
             int result = KalturaValidationJob.validateKalturaIds(true);
             DsStorageClient storageClient = clients.constructed().get(0);
@@ -679,19 +652,18 @@ class KalturaValidationUnitTest {
         record.setmTime(1_700_000_000L);
 
         List<DsRecordMinimalDto> records = List.of(record);
-        List<DsRecordMinimalDto> emptyRecords = List.of();
 
-        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), anyString(), anyLong(), anyInt()))
-                .thenReturn(records, emptyRecords);
         service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
                 .thenReturn(Map.of(KALTURA_ID, EntryStatus.READY));
 
-        // Act
-        int result = KalturaValidationJob.validateKalturaIds(true);
+        try (MockedConstruction<DsStorageClient> ignored = mockStorage(records)) {
+            // Act
+            int result = KalturaValidationJob.validateKalturaIds(true);
 
-        // Assert
-        assertEquals(0, result);
-        service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
+            // Assert
+            assertEquals(0, result);
+            service.verify(() -> KalturaValidationJob.deleteStream(any()), never());
+        }
     }
 
     @Test
@@ -708,25 +680,25 @@ class KalturaValidationUnitTest {
         second.setKalturaId("kaltura-2");
         second.setmTime(200L);
 
-        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), eq("ds.tv"), eq(0L), anyInt()))
-                .thenReturn(List.of(first));
-        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), eq("ds.tv"), eq(100L), anyInt()))
-                .thenReturn(List.of(second));
-        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), eq("ds.tv"), eq(200L), anyInt()))
-                .thenReturn(List.of());
-        service.when(() -> KalturaValidationJob.fetchStorageRecords(any(), eq("ds.radio"), eq(0L), anyInt()))
-                .thenReturn(List.of());
         service.when(() -> KalturaValidationJob.getEntryStatuses(anyList()))
                 .thenReturn(Map.of("kaltura-1", EntryStatus.READY, "kaltura-2", EntryStatus.READY));
 
-        // Act
-        int result = KalturaValidationJob.validateKalturaIds(false);
+        // Unstubbed calls (ds.tv from mTime 200, ds.radio) return an empty list, which ends the origin
+        try (MockedConstruction<DsStorageClient> clients = mockConstruction(DsStorageClient.class, (client, context) -> {
+            when(client.getMinimalRecordsJson(eq("ds.tv"), eq(0L), anyInt(), anyBoolean())).thenReturn(List.of(first));
+            when(client.getMinimalRecordsJson(eq("ds.tv"), eq(100L), anyInt(), anyBoolean())).thenReturn(List.of(second));
+        })) {
+            // Act
+            int result = KalturaValidationJob.validateKalturaIds(false);
+            DsStorageClient storageClient = clients.constructed().get(0);
 
-        // Assert
-        assertEquals(0, result);
-        service.verify(() -> KalturaValidationJob.getEntryStatuses(List.of("kaltura-1")), times(1));
-        service.verify(() -> KalturaValidationJob.getEntryStatuses(List.of("kaltura-2")), times(1));
-        service.verify(() -> KalturaValidationJob.fetchStorageRecords(any(), eq("ds.radio"), eq(0L), anyInt()), times(1));
+            // Assert
+            assertEquals(0, result);
+            service.verify(() -> KalturaValidationJob.getEntryStatuses(List.of("kaltura-1")), times(1));
+            service.verify(() -> KalturaValidationJob.getEntryStatuses(List.of("kaltura-2")), times(1));
+            verify(storageClient, times(1)).getMinimalRecordsJson(eq("ds.tv"), eq(200L), anyInt(), anyBoolean());
+            verify(storageClient, times(1)).getMinimalRecordsJson(eq("ds.radio"), eq(0L), anyInt(), anyBoolean());
+        }
     }
 
     // ─── validateRecord ──────────────────────────────────────────────────────

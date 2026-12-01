@@ -92,13 +92,16 @@ public class KalturaValidationJob {
         while (true) {
             List<DsRecordMinimalDto> records;
             try {
-                records = fetchStorageRecords(storageClient, origin, mTimeFrom, DsKalturaClientBase.MAX_BATCH_SIZE);
+                // Includes records without a kalturaId. canValidate filters them out.
+                records = storageClient.getMinimalRecordsJson(origin, mTimeFrom, DsKalturaClientBase.MAX_BATCH_SIZE, false);
             } catch (Exception e) {
                 // Can not fetch more records. Stop validation
                 String errorMessage = "Could not fetch more storage records for origin=" + origin + " from mTime=" + mTimeFrom;
                 log.error(errorMessage);
                 throw new InternalServiceException(errorMessage, e);
             }
+            log.debug("Loaded storage records for kaltura validation. origin={}, mTime={}, #records={}",
+                    origin, mTimeFrom, records.size());
             if (records.isEmpty()) {
                 return;
             }
@@ -205,22 +208,6 @@ public class KalturaValidationJob {
             return false;
         }
         return true;
-    }
-
-    /**
-     * Fetch minimal records (id, mTime, referenceId, kalturaId) from storage. Records without a kalturaId are
-     * included and must be filtered by the caller.
-     *
-     * @param origin    The origin to extract records for.
-     * @param mTimeFrom Only extract records with mTime higher than this value.
-     * @param batchSize Maximum number of records to extract.
-     * @return The records ordered by mTime. Empty when there are no more records.
-     */
-    static List<DsRecordMinimalDto> fetchStorageRecords(DsStorageClient storageClient, String origin, long mTimeFrom,
-                                                        int batchSize) {
-        List<DsRecordMinimalDto> records = storageClient.getMinimalRecordsJson(origin, mTimeFrom, batchSize, false);
-        log.debug("Loaded storage records for kaltura validation. origin={}, mTime={}, #records={}", origin, mTimeFrom, records.size());
-        return records;
     }
 
     /**
