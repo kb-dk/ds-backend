@@ -3,9 +3,10 @@
 #   - an OpenTelemetry (gRPC) input on port 4317 (plaintext, no TLS)
 #   - one stream per service, routed on the OpenTelemetry service.name
 #
-# Usage: init-graylog.sh [service ...]
+# Usage: init-graylog.sh service [service ...]
 #   Each argument is a service name (its OpenTelemetry service.name) that gets its own stream,
-#   e.g. init-graylog.sh bff ds-storage. Without arguments, only the input is created.
+#   e.g. init-graylog.sh bff ds-storage. At least one service is required: without arguments,
+#   the input is still created, but the script then exits with code 2.
 #
 # Run once per `docker compose up` by the graylog-init service in docker-graylog.yml, which
 # passes the service names in its command.
@@ -86,7 +87,7 @@ create_service_stream() {
     ]
   }' | sed --quiet 's/.*"stream_id":"\([^"]*\)".*/\1/p')"
   if [ -z "${stream_id}" ]; then
-    echo "Creating stream '${service}' failed." >&2
+    echo "ERROR: Creating stream '${service}' failed." >&2
     exit 1
   fi
   # New streams are created paused; start it so it receives messages.
@@ -98,7 +99,8 @@ wait_for_api
 create_otel_input
 
 if [ "${#}" -eq 0 ]; then
-  echo "No services given, no streams created."
+  echo "ERROR: No services given, no streams created." >&2
+  exit 2
 fi
 
 for service in "${@}"; do
