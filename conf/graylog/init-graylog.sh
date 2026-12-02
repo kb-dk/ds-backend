@@ -37,12 +37,13 @@ wait_for_api() {
 }
 
 create_otel_input() {
-  if api "${GRAYLOG_URL}/api/system/inputs" | grep -q "\"${OTEL_INPUT_TYPE}\""; then
+  inputs="$(api --fail "${GRAYLOG_URL}/api/system/inputs")"
+  if printf '%s' "${inputs}" | jq --exit-status --arg type "${OTEL_INPUT_TYPE}" '.inputs[] | select(.type == $type)' >/dev/null; then
     echo "OpenTelemetry (gRPC) input already exists."
     return
   fi
   echo "Creating OpenTelemetry (gRPC) input on port 4317 (plaintext, no TLS) ..."
-  api --fail --output /dev/null --request POST --header 'Content-Type: application/json' "${GRAYLOG_URL}/api/system/inputs" --data '{
+  input_data='{
     "title": "OpenTelemetry (gRPC)",
     "type": "'"${OTEL_INPUT_TYPE}"'",
     "global": true,
@@ -53,6 +54,11 @@ create_otel_input() {
       "max_inbound_msg_size": 4194304
     }
   }'
+  # --fail-with-body: fail on HTTP errors but keep Graylog's error response for the message below.
+  if ! input_new="$(api --fail-with-body --request POST --header 'Content-Type: application/json' "${GRAYLOG_URL}/api/system/inputs" --data "${input_data}")"; then
+    echo "ERROR: Creating OpenTelemetry (gRPC) input failed: ${input_new}" >&2
+    exit 1
+  fi
   echo "Input created."
 }
 
@@ -61,15 +67,15 @@ create_otel_input() {
 # and prints it when it reaches "default":true, since "id" comes before "default" in each index set.
 default_index_set_id() {
   api --fail "${GRAYLOG_URL}/api/system/indices/index_sets" \
-    | tr ',{' '\n\n' \
-    | awk -F'"' '/^"id":/ { id = $4 } /^"default":true/ { print id; exit }'
+    | jq --raw-output '.index_sets[] | select(.default) | .id'
 }
 
 # Creates a stream named after the service, holding the messages whose service.name matches.
 # Matches are removed from the Default Stream, so each service's logs are kept apart.
 create_service_stream() {
   service="${1}"
-  if api "${GRAYLOG_URL}/api/streams" | grep -q "\"title\":\"${service}\""; then
+  streams="$(api --fail "${GRAYLOG_URL}/api/streams")"
+  if printf '%s' "${streams}" | jq --exit-status --arg title "${service}" '.streams[] | select(.title == $title)' >/dev/null; then
     echo "Stream '${service}' already exists."
     return
   fi
@@ -79,7 +85,7 @@ create_service_stream() {
     exit 1
   fi
   echo "Creating stream '${service}' (${SERVICE_NAME_FIELD} = ${service}) ..."
-  stream_id="$(api --fail --request POST --header 'Content-Type: application/json' "${GRAYLOG_URL}/api/streams" --data '{
+  stream_data='{
     "title": "'"${service}"'",
     "description": "Logs from the '"${service}"' service (OpenTelemetry service.name = '"${service}"')",
     "matching_type": "AND",
@@ -88,13 +94,22 @@ create_service_stream() {
     "rules": [
       { "field": "'"${SERVICE_NAME_FIELD}"'", "type": 1, "value": "'"${service}"'", "inverted": false }
     ]
-  }' | sed --quiet 's/.*"stream_id":"\([^"]*\)".*/\1/p')"
+  }'
+  # --fail-with-body: fail on HTTP errors but keep Graylog's error response for the message below.
+  if ! stream_new="$(api --fail-with-body --request POST --header 'Content-Type: application/json' "${GRAYLOG_URL}/api/streams" --data "${stream_data}")"; then
+    echo "ERROR: Creating stream '${service}' failed: ${stream_new}" >&2
+    exit 1
+  fi
+  stream_id="$(printf '%s' "${stream_new}" | jq --raw-output '.stream_id // empty')"
   if [ -z "${stream_id}" ]; then
-    echo "ERROR: Creating stream '${service}' failed." >&2
+    echo "ERROR: Creating stream '${service}' failed: no stream_id in response: ${stream_new}" >&2
     exit 1
   fi
   # New streams are created paused; start it so it receives messages.
-  api --fail --output /dev/null --request POST "${GRAYLOG_URL}/api/streams/${stream_id}/resume"
+  if ! stream_resume="$(api --fail-with-body --request POST "${GRAYLOG_URL}/api/streams/${stream_id}/resume")"; then
+    echo "ERROR: Starting stream '${service}' failed: ${stream_resume}" >&2
+    exit 1
+  fi
   echo "Stream '${service}' created and started."
 }
 
