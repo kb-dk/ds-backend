@@ -23,6 +23,8 @@ import dk.kb.storage.model.v1.RecordTypeDto;
 import dk.kb.storage.model.v1.RecordsCountDto;
 import dk.kb.storage.model.v1.RerunClusterRequestDto;
 import dk.kb.storage.model.v1.RerunClusterResponseDto;
+import dk.kb.storage.model.v1.SummaryRequestDto;
+import dk.kb.storage.model.v1.SummaryResponseDto;
 import dk.kb.storage.model.v1.TranscriptionDto;
 import dk.kb.util.webservice.Service2ServiceRequest;
 import dk.kb.util.webservice.exception.InternalServiceException;
@@ -243,19 +245,19 @@ public class DsStorageClient {
      * The records will only have the id, mTime, referenceId and kalturaId fields. This means that no actual data can be retrieved through this endpoint. It can however be used  for operations where the data from the record isn&#39;t needed. Such as updating Kaltura IDs for records, which is done with referenceId and kalturaId only. 
      *
      * @param origin The origin to extract records for (required)
-     * @param maxRecords Number of records to extract. (required)
      * @param mTime Only extract records after this mTime. (optional, default to 0l)
+     * @param maxRecords Number of records to extract. (required)
      * @param includeDeleted include soft deleted records
-     * @return List&lt;DsRecordMinimalDto&gt;
+     * @return List of DsRecordMinimalDto;
      * @throws ServiceException if fails to make API call
      */
-    public List<DsRecordMinimalDto> getMinimalRecordsJson (String origin, Integer maxRecords, Long mTime, boolean includeDeleted) throws ServiceException {   
+    public List<DsRecordMinimalDto> getMinimalRecordsJson(String origin, Long mTime, Integer maxRecords, boolean includeDeleted) throws ServiceException {
         try {
             URI uri = new URIBuilder(serviceURI)
                     .appendPathSegments("records","minimalJSON")                                                               
                     .addParameter("origin",origin)
-                    .addParameter("maxRecords",""+maxRecords)
                     .addParameter("mTime",""+mTime)
+                    .addParameter("maxRecords",""+maxRecords)
                     .addParameter("includeDeleted",""+includeDeleted)
                     .build();
             return Service2ServiceRequest.httpCallWithOAuthTokenAsDtoList(uri,"GET", new DsRecordMinimalDto(), null);              
@@ -501,7 +503,7 @@ public class DsStorageClient {
         throws ServiceException {
         try {
             URI uri = new URIBuilder(serviceURI)
-                .appendPathSegments("rerun-cluster")
+                .appendPathSegments("rerun-clusters")
                 .build();
 
             return Service2ServiceRequest.httpCallWithOAuthToken(uri, "POST",
@@ -539,10 +541,73 @@ public class DsStorageClient {
      *
      * @throws ServiceException if fails to make API call
      */
-    public CreatedDto latestCreated() throws ServiceException {
+    public CreatedDto latestCreatedRerunCluster() throws ServiceException {
         try {
             URI uri = new URIBuilder(serviceURI)
                 .appendPathSegments("rerun-cluster", "created", "latest")
+                .build();
+
+            return Service2ServiceRequest.httpCallWithOAuthToken(uri, "GET",
+                new CreatedDto(), null);
+
+        } catch (URISyntaxException uriSyntaxException) {
+            log.error("Invalid url: " + uriSyntaxException.getMessage());
+            throw new InternalServiceException(CLIENT_URL_EXCEPTION);
+        }
+    }
+
+    /**
+     * Save list of SummaryRequestDto in summaries table, update mtime in ds_records table and
+     * return number of rows inserted or updated in summaries table.
+     *
+     * @throws ServiceException if fails to make API call
+     */
+    public RecordsCountDto updateSummaries(List<SummaryRequestDto> summaryRequestDtoList)
+        throws ServiceException {
+        try {
+            URI uri = new URIBuilder(serviceURI)
+                .appendPathSegments("summaries")
+                .build();
+
+            return Service2ServiceRequest.httpCallWithOAuthToken(uri, "POST",
+                new RecordsCountDto(), summaryRequestDtoList);
+
+        } catch (URISyntaxException uriSyntaxException) {
+            log.error("Invalid url: " + uriSyntaxException.getMessage());
+            throw new InternalServiceException(CLIENT_URL_EXCEPTION);
+        }
+    }
+
+    /**
+     * Return a SummaryResponseDto from fileId.
+     *
+     * @param fileId (required)
+     * @return SummaryResponseDto
+     * @throws ServiceException if fails to make API call
+     */
+    public SummaryResponseDto getSummaryByFileId(UUID fileId) throws ServiceException {
+        try {
+            URI uri = new URIBuilder(serviceURI)
+                .appendPathSegments("summary", fileId.toString())
+                .build();
+
+            return Service2ServiceRequest.httpCallWithOAuthToken(uri, "GET",
+                new SummaryResponseDto(), null);
+        } catch (URISyntaxException uriSyntaxException) {
+            log.error("Invalid url: " + uriSyntaxException.getMessage());
+            throw new InternalServiceException(CLIENT_URL_EXCEPTION);
+        }
+    }
+
+    /**
+     * Return latest created datetime from summaries table. Can be null.
+     *
+     * @throws ServiceException if fails to make API call
+     */
+    public CreatedDto latestCreatedSummary() throws ServiceException {
+        try {
+            URI uri = new URIBuilder(serviceURI)
+                .appendPathSegments("summary", "created", "latest")
                 .build();
 
             return Service2ServiceRequest.httpCallWithOAuthToken(uri, "GET",

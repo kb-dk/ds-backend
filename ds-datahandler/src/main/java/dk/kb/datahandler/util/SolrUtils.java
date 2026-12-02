@@ -148,7 +148,7 @@ public class SolrUtils {
             while (true) {
                 // Minimal records have no data field. Soft deleted records are included and deleted in solr.
                 // No recordType filter: records of every type are sent to ds-present.
-                List<DsRecordMinimalDto> records = storageClient.getMinimalRecordsJson(origin, batchSize, mTime, true);
+                List<DsRecordMinimalDto> records = storageClient.getMinimalRecordsJson(origin, mTime, batchSize, true);
                 if (records == null || records.isEmpty()) {
                     log.info("No more records in ds-storage for origin '{}' after mTime {}. Indexing is up to date.",
                             origin, mTime);

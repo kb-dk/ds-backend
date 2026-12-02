@@ -483,7 +483,7 @@ paths:
         Extract a list of records with a given batch size by origin and mTime larger than input.        
          The records will only have the id, mTime, referenceId,kalturaId  and deleted fields. This means that no actual data can be retrieved through this endpoint. It can however be used
          for operations where the data from the record isn't needed. Such as updating Kaltura IDs for records, which is done with referenceId and kalturaId only.
-      operationId: getMinimalRecordsJSON
+      operationId: getMinimalRecordsJson
       parameters:
         - name: origin
           in: query
@@ -572,7 +572,7 @@ paths:
         '204':
           description: No Content - The request has been executed correct and the server did not deliver any content.
 
-  /rerun-cluster:
+  /rerun-clusters:
     post:
       tags:
         - 'RerunCluster'
@@ -631,10 +631,78 @@ paths:
       security:
         - KBOAuth:
             - any
-      operationId: latestCreated
+      operationId: latestCreatedRerunCluster
       responses:
         '200':
           description: 'Latest created datetime from rerun_clusters table.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Created'
+
+  /summaries:
+    post:
+      tags:
+        - 'Summary'
+      summary: 'Save list of SummaryRequestDto in summaries table, update mtime in ds_records table and return number of rows inserted or updated in summaries table.'
+      operationId: updateSummaries
+      security:
+        - KBOAuth:
+            - any
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: '#/components/schemas/SummaryRequest'
+      responses:
+        '200':
+          description: 'Return the number of rows inserted or updated in summaries table.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordsCount'
+
+  /summary/{fileId}:
+    get:
+      tags:
+        - 'Summary'
+      summary: 'Return a SummaryResponseDto from fileId. If no match was found, it returns a HTTP code 404.'
+      security:
+        - KBOAuth:
+            - any
+      operationId: getSummaryByFileId
+      parameters:
+        - name: fileId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'Return the specific SummaryResponseDto.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SummaryResponse'
+        '404':
+          description: "No match was found for fileId."
+
+  /summary/created/latest:
+    get:
+      tags:
+        - 'Summary'
+      summary: 'Return latest created datetime from summaries table.'
+      security:
+        - KBOAuth:
+            - any
+      operationId: latestCreatedSummary
+      responses:
+        '200':
+          description: 'Latest created datetime from summaries table.'
           content:
             application/json:
               schema:
@@ -717,10 +785,14 @@ components:
       required:
         - created
       properties:
+        id:
+          type: string
+          format: uuid
+          description: 'Unique UUID.'
         created:
           type: string
           format: date-time
-          description: 'Latest created datetime from rerun_clusters table. Can be null!'
+          description: 'Latest created datetime. Can be null!'
           example: '2021-01-30T08:30:00Z'
 
     Origin:
@@ -927,6 +999,72 @@ components:
           type: string
           format: date-time
           description: 'When was this row updated in rerun_clusters table?'
+
+    SummaryRequest:
+      type: object
+      required:
+        - id
+        - fileId
+        - summary
+        - created
+        - jobId
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: 'Unique UUID.'
+        fileId:
+          type: string
+          format: uuid
+          description: 'fileId that matches a Preservica record.'
+        summary:
+          type: string
+          description: 'AI generated summary of the broadcast.'
+        created:
+          type: string
+          format: date-time
+          description: 'When was this summary created?'
+        jobId:
+          type: string
+          description: 'Id of summaries matching job. Only useful for logging and debugging.'
+
+    SummaryResponse:
+      type: object
+      required:
+        - id
+        - fileId
+        - summary
+        - created
+        - jobId
+        - inserted
+        - updated
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: 'Unique UUID.'
+        fileId:
+          type: string
+          format: uuid
+          description: 'fileId that matches a Preservica record.'
+        summary:
+          type: string
+          description: 'AI generated summary of the broadcast.'
+        created:
+          type: string
+          format: date-time
+          description: 'When was this summary created?'
+        jobId:
+          type: string
+          description: 'Id of summaries matching job. Only useful for logging and debugging.'
+        inserted:
+          type: string
+          format: date-time
+          description: 'When was this row inserted in summaries table?'
+        updated:
+          type: string
+          format: date-time
+          description: 'When was this row updated in summaries table?'
 
     DsRecordList:
       type: array
