@@ -15,7 +15,7 @@ class RecordIndexResultTest {
 
     private static final String RECORD_ID = "ds.radio:oai:du:a1b2c3";
 
-    /** Both calls answered 200. No response is reported, and the solr response is kept for the bookkeeping. */
+    /** Both calls answered 200. No exception message, and the solr response is kept. */
     @Test
     void successReportsNoFailure() {
         String solrResponse = "{\"responseHeader\":{\"rf\":1,\"status\":0,\"QTime\":3}}";

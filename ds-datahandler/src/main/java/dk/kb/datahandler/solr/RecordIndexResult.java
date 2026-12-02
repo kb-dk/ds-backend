@@ -2,13 +2,11 @@ package dk.kb.datahandler.solr;
 
 /**
  * The outcome of indexing a single record: transforming it in ds-present and posting it to solr.
- * <p>
- * The two calls are reported separately. A transformation failure repeats on every run; a solr failure is
- * usually transient.
+ * Each call has its own status.
  */
 public class RecordIndexResult {
 
-    /** Used for a call that was never made, typically because the preceding call failed. */
+    /** Status for a call that was not made or got no response. */
     public static final int NOT_CALLED = 0;
 
     private final String recordId;
@@ -30,7 +28,7 @@ public class RecordIndexResult {
      * The record was transformed and accepted by solr.
      *
      * @param recordId     the record that was indexed.
-     * @param solrResponse the raw response from solr, used for the job bookkeeping.
+     * @param solrResponse the raw response from solr, used for {@link SolrIndexResponse}.
      */
     public static RecordIndexResult success(String recordId, String solrResponse) {
         return new RecordIndexResult(recordId, 200, 200, null, solrResponse);
@@ -83,7 +81,7 @@ public class RecordIndexResult {
         return exceptionMessage;
     }
 
-    /** @return the raw solr response for a successful post, or null when the record never reached solr. */
+    /** @return the raw solr response when the record was indexed, otherwise null. */
     public String getSolrResponse() {
         return solrResponse;
     }

@@ -110,8 +110,8 @@ public class DsDatahandlerFacade {
 
     /**  
      *  Will start an index flow of records from ds-storage into solr.
-     *  1) Call ds-present that will extract records from ds-storage and xslt transform them into solr-add documents json.
-     *  2) Send the input stream with json documents directly to solr, so it is not kept in memory.
+     *  1) Fetch record ids from ds-storage in batches.
+     *  2) Transform each record in ds-present and post it to solr. See {@link SolrUtils#indexOrigin}.
      *  
      * @param origin Origin must be defined on the ds-present server.
      * @exception InternalServiceException Will throw exception is the dsPresentCollectionName is not known, or if server communication fails.
@@ -552,10 +552,8 @@ public class DsDatahandlerFacade {
     }
 
    /**
-    * Record the outcome of a solr indexing job.
-    * <p>
-    * A run that skipped records is reported as FAILED. The records are not in the index, and mTime has moved
-    * past them, so a delta index will not pick them up again.
+    * Record the outcome of a solr indexing job. A run with failed records is FAILED: the records are missing
+    * from the index, and a delta index will not retry them.
     *
     * @param jobDto            the job to close.
     * @param solrIndexResponse the result of the indexing run.

@@ -120,14 +120,10 @@ public class SolrUtils {
      * @return          A status on how many records have been indexed.
      */
     public static SolrIndexResponse indexOrigin(String origin, Long sinceTime) {
-        // sinceTime is advanced below. The requested value decides full vs delta.
-        final Long requestedSinceTime = sinceTime;
-
         DsStorageClient storageClient = new DsStorageClient(ServiceConfig.getDsStorageUrl());
         final String presentUrl = ServiceConfig.getDsPresentUrl();
 
-        // The OAuth token is read from a CXF thread local, which only exists on the request thread. It is
-        // captured here and passed to the worker threads.
+        // The OAuth token is in a CXF thread local on the request thread. Worker threads get this copy.
         final String accessToken = Service2ServiceRequest.getOAuth2Token();
 
         URL solrUpdateUrl = buildSolrUpdateUrl(false);
@@ -150,10 +146,8 @@ public class SolrUtils {
         ExecutorService executor = Executors.newFixedThreadPool(ServiceConfig.getSolrIndexingThreads());
         try {
             while (true) {
-                // Minimal records hold id, mTime, referenceId, kalturaId and deleted, but not the data field.
-                // includeDeleted is true: soft deleted records become solr delete commands below.
-                // The endpoint does not filter on recordType. All records in the indexed origins are
-                // DELIVERABLEUNIT; other record types would also be sent to ds-present.
+                // Minimal records have no data field. Soft deleted records are included and deleted in solr.
+                // No recordType filter: records of every type are sent to ds-present.
                 List<DsRecordMinimalDto> records = storageClient.getMinimalRecordsJson(origin, batchSize, mTime, true);
                 if (records == null || records.isEmpty()) {
                     log.info("No more records in ds-storage for origin '{}' after mTime {}. Indexing is up to date.",
@@ -167,8 +161,7 @@ public class SolrUtils {
 
                 List<Callable<RecordIndexResult>> tasks = new ArrayList<>(records.size());
                 for (DsRecordMinimalDto record : records) {
-                    // Soft delete only sets a flag in ds-storage and keeps the data field, so ds-present would
-                    // return a normal document. ds-present is not called for these records.
+                    // A soft deleted record keeps its data, so ds-present would return a normal document.
                     final String recordId = record.getId();
                     tasks.add(Boolean.TRUE.equals(record.getDeleted())
                             ? () -> deleteSingleRecord(solrUpdateUrl, recordId)
@@ -203,9 +196,8 @@ public class SolrUtils {
                     updateFinalResponse(lastSolrResponse, finalResponse, documents);
                 }
 
-                // autoCommit in solrconfig uses openSearcher=false and autoSoftCommit is disabled, so this is
-                // what makes the batch searchable. It throws if solr rejects it, leaving mTime on the last
-                // committed batch.
+                // Makes the batch searchable: autoCommit uses openSearcher=false and autoSoftCommit is off.
+                // Throws on failure, so mTime stays on the last committed batch.
                 commitSolr(solrCommitUrl);
 
                 mTime = records.get(records.size() - 1).getmTime();
@@ -221,7 +213,7 @@ public class SolrUtils {
         finalResponse.setFailedRecords(failedRecords);
 
         //Only build suggest for full index
-        if (requestedSinceTime == null || requestedSinceTime == 0) {
+        if (sinceTime == null || sinceTime == 0) {
             log.info("Started building solr suggest-index (full index). Added document#=:"+finalResponse.getAllDocumentsIndexed());
             buildSuggestIndex();
         }
@@ -233,11 +225,11 @@ public class SolrUtils {
 
     /**
      * Transform a single record in ds-present and post it to solr. Solr is only called when ds-present
-     * answered 200. Neither failure throws; both are reported in the returned {@link RecordIndexResult}.
-     * The method holds no state beyond its arguments and is run on a worker thread.
+     * answers 200. Failures do not throw; they are reported in the returned {@link RecordIndexResult}.
+     * Runs on a worker thread.
      * <p>
-     * ds-present is called directly rather than through DsPresentClient: the client reads the OAuth token
-     * from a CXF thread local that does not exist on a worker thread, and it discards the response body.
+     * DsPresentClient is not used: it reads the OAuth token from a CXF thread local that does not exist on
+     * a worker thread, and it does not return the HTTP status.
      *
      * @param presentUrl    base URL for the remote ds-present.
      * @param accessToken   OAuth token captured on the request thread. May be null.
@@ -256,6 +248,8 @@ public class SolrUtils {
 
             HttpURLConnection connection = (HttpURLConnection) recordUrl.openConnection();
             connection.setRequestMethod("GET");
+            connection.setConnectTimeout(30 * 1000); // Same timeouts as HttpPostUtil
+            connection.setReadTimeout(60 * 1000);
             if (accessToken != null) {
                 connection.setRequestProperty("Authorization", "Bearer " + accessToken);
             }
