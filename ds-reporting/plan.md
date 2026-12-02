@@ -23,7 +23,7 @@ The root `plan.md` and `scripts/fetch_ids.sh` were used as input; each choice is
      public class AvailabilitySnapshotter {
          public AvailabilitySnapshotter(String licenseUrl, String solrQueryUrl,
                                         String dbUrl, String dbUser, String dbPassword,
-                                        GetUserQueryInputDto licenseInput, double maxDeltaPercent) { … }
+                                        GetUserQueryInputDto licenseInput) { … }
          public AvailabilitySnapshotResult snapshot(LocalDate snapshotDate, UUID jobId) throws … { … }
      }
      ```
@@ -34,8 +34,7 @@ The root `plan.md` and `scripts/fetch_ids.sh` were used as input; each choice is
    - **Chosen (decided):** constructor arguments, like `DsKalturaClient`. ds-datahandler reads new keys through its `ServiceConfig` (`ds-datahandler/.../config/ServiceConfig.java`):
      - `reporting.licenseUrl` (environment YAML);
      - `reporting.db.url`, `reporting.db.username` and `reporting.db.password` (environment YAML, handled like the existing DB credentials);
-     - `reporting.availability.licenseInput`, default presentationType `Search` with attribute `everybody=[yes]`, the same as `LicenseUtil.getLicenseQueryDto()` in ds-discover (behaviour YAML);
-     - `reporting.availability.maxDeltaPercent`, default 5 (behaviour YAML).
+     - `reporting.availability.licenseInput`, default presentationType `Search` with attribute `everybody=[yes]`, the same as `LicenseUtil.getLicenseQueryDto()` in ds-discover (behaviour YAML).
    - **Solr URL:** reuse the existing `solr.queryUrl` (`ServiceConfig.java:194-196`). It must be verified to hit the same collection or alias as ds-discover's `solr.collections[]`; see the open points.
    - **Rejected:** a separate YAML file loaded by ds-reporting (a second config file to deploy with the datahandler war).
 
@@ -95,8 +94,7 @@ The root `plan.md` and `scripts/fetch_ids.sh` were used as input; each choice is
 7. **Sanity checks (failing any of them fails the job, rolls back and logs FAILED)**
    - **fq:** must not be blank and must not contain `NoAccess`. ds-license returns a deny-all fq when the input is wrong; verify the exact marker string during implementation.
    - **Count:** must be > 0 and equal to the response's `numFound`. This catches a truncated stream.
-   - **Delta:** `|count − previous record_count| / previous ≤ maxDeltaPercent`. It is skipped on the first run.
-     - **Trade-off:** a legitimate mass release fails the job. The response is to raise the config value and rerun the same day; there is no override parameter (YAGNI).
+   - **No delta check:** a run is never refused for a large change in count. A wrong fq that still passes the fq checks closes those periods; this is reversed by reopening the intervals closed on that date.
 
 8. **Trigger, API and monitoring**
    - **Chosen (decided):** the same standard as the other ds-datahandler jobs.
@@ -131,7 +129,6 @@ The root `plan.md` and `scripts/fetch_ids.sh` were used as input; each choice is
   - day 1 adds all; day 2 removes one and adds one; day 3 re-adds the removed one as a new interval;
   - reconstructing each day gives the input set;
   - a rerun of the same date fails, and so does an earlier date;
-  - the delta check fails above the threshold;
   - count ≠ numFound fails, and nothing is written;
   - an fq containing `NoAccess` or a blank fq fails.
 - **Export parsing:** a unit test for the streaming parser on a small `/export` JSON sample, including the error case where the stream is cut short.
