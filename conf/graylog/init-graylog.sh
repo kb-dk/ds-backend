@@ -56,6 +56,9 @@ create_otel_input() {
   echo "Input created."
 }
 
+# Prints the id of Graylog's default index set, where new streams store their messages.
+# The JSON is split into one key per line (at "," and "{"); awk remembers the last "id" it saw
+# and prints it when it reaches "default":true, since "id" comes before "default" in each index set.
 default_index_set_id() {
   api --fail "${GRAYLOG_URL}/api/system/indices/index_sets" \
     | tr ',{' '\n\n' \
