@@ -3,6 +3,9 @@
 #
 # First start: open http://localhost:9000 and complete the preflight setup
 # (the one-time login is printed in the log: docker logs ds-graylog).
+# The graylog-init service then creates the "OpenTelemetry (gRPC)" input
+# on port 4317 (plaintext, no TLS) if it does not exist, and sets up the
+# necessary streams for each service.
 # Services join graylog_network and send OTLP logs to http://graylog:4317.
 #
 # The secrets below are for local development only.
@@ -102,6 +105,29 @@ services:
     depends_on:
       - mongodb
       - graylog-datanode
+      - graylog-init # Runs graylog-init whenever graylog is started
+
+  # One-shot job: creates the OpenTelemetry (gRPC) input and the per-service streams via the
+  # Graylog API (conf/graylog/init-graylog.sh), then exits.
+  # It does not depend on graylog (graylog depends on it, so it starts with graylog); the
+  # script itself waits up to 10 minutes for the Graylog API to become available.
+  graylog-init:
+    image: curlimages/curl:8.23.0
+    container_name: ds-graylog-init
+    entrypoint: [ "sh", "/init-graylog.sh" ]
+    # Services that get their own stream (their OpenTelemetry service.name), one list item per
+    # service, e.g. [ "bff", "ds-storage" ]. Add a service when it starts sending logs to Graylog.
+    command: [ "bff" ]
+    environment:
+      # Graylog's address inside graylog_network (container port, not x-graylog-port)
+      GRAYLOG_URL: http://graylog:9000
+      # user:password for the Graylog API; the admin password matches GRAYLOG_ROOT_PASSWORD_SHA2
+      GRAYLOG_AUTH: admin:admin
+    volumes:
+      - ./conf/graylog/init-graylog.sh:/init-graylog.sh:ro
+    networks:
+      - graylog_network
+    restart: "no"
 
 volumes:
   graylog_mongodb_data:
