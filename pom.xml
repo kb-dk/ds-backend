@@ -31,6 +31,7 @@
         <module>ds-license</module>
         <module>ds-present</module>
         <module>ds-kaltura</module>
+        <module>ds-reporting</module>
         <module>ds-datahandler</module>
         <module>ds-discover</module>
         <module>ds-image</module>

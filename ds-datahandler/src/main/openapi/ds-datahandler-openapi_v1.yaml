@@ -268,6 +268,20 @@ paths:
         '204':
           description: No Content - The job finished and the server did not deliver any content.
 
+  /reporting/availabilitySnapshot:
+    post:
+      tags:
+        - '${project.name}'
+      summary: 'Record which records everybody can find right now: the ids Solr /export returns with the filter query ds-license gives for presentationType Search and everybody=yes.
+       The ids are stored as availability periods in the ds-reporting database. Periods start and end at the time of the run (UTC). A failed run stores nothing and can be rerun.'
+      security:
+        - KBOAuth:
+            - any
+      operationId: availabilitySnapshot
+      responses:
+        '204':
+          description: No Content - The job finished and the server did not deliver any content.
+
   /transcriptions/load:
     post:
       tags:
@@ -620,6 +634,7 @@ components:
         - transcriptions
         - rerun clusters
         - summaries
+        - availability snapshot
       x-enum-varnames:
         - OAI_HARVEST        
         - SOLR_INDEX
@@ -628,6 +643,7 @@ components:
         - TRANSCRIPTIONS
         - RERUN_CLUSTERS
         - SUMMARIES
+        - AVAILABILITY_SNAPSHOT
       x-enum-descriptions:
         - oai harvest
         - solr index
@@ -636,6 +652,7 @@ components:
         - transcriptions
         - rerun clusters
         - summaries
+        - availability snapshot
 
     JobStatus:
       type: string

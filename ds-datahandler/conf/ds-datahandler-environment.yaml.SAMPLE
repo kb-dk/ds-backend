@@ -48,6 +48,13 @@ solr:
   queryUrl: http://localhost:10011/solr/ds
   batchSize: 500
 
+# ds-reporting: daily availability snapshot (POST /reporting/availabilitySnapshot).
+# The database credentials go in the properties override file, like db_p3reruns:
+# db_reporting.url, db_reporting.username and db_reporting.password.
+reporting:
+  # ds-license, used to get the filter query that defines what "everybody" can find
+  licenseUrl: http://localhost:9076/ds-license/v1
+
 # The ds-present server used for xslt.
 # URL should point to stage/production ds-present
 present:

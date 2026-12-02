@@ -88,6 +88,12 @@
             <type>jar</type>
         </dependency>
         <dependency>
+            <groupId>dk.kb.reporting</groupId>
+            <artifactId>ds-reporting</artifactId>
+            <version>100.0.0-SNAPSHOT</version>
+            <type>jar</type>
+        </dependency>
+        <dependency>
             <groupId>jakarta.servlet</groupId>
             <artifactId>jakarta.servlet-api</artifactId>
         </dependency>

@@ -1,6 +1,8 @@
 package dk.kb.datahandler.facade;
 
 import dk.kb.datahandler.storage.SummaryStorage;
+import dk.kb.reporting.availability.AvailabilitySnapshotResult;
+import dk.kb.reporting.availability.AvailabilitySnapshotter;
 import dk.kb.storage.model.v1.CreatedDto;
 import dk.kb.storage.model.v1.RerunClusterRequestDto;
 import dk.kb.util.webservice.exception.NotFoundServiceException;
@@ -11,6 +13,7 @@ import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -226,6 +229,26 @@ public class DsDatahandlerFacade {
             updateJob(jobDto, JobStatusDto.FAILED, e.getMessage(),  OffsetDateTime.now(ZoneOffset.UTC), null, null);
 
             throw e; 
+        }
+    }
+
+    /**
+     * Runs ds-reporting's daily availability snapshot as a job. ds-reporting does the work; this only logs the job.
+     */
+    public static void availabilitySnapshot() throws ServiceException, SolrServerException, IOException, SQLException {
+        String user = DsDatahandlerApiServiceImpl.getCurrentUsername();
+        JobDto jobDto = startJob(TypeDto.FULL, CategoryDto.AVAILABILITY_SNAPSHOT, null, null, user);
+        try {
+            AvailabilitySnapshotter snapshotter = new AvailabilitySnapshotter(ServiceConfig.getReportingLicenseUrl(),
+                    ServiceConfig.getSolrQueryUrl(), ServiceConfig.getReportingJdbcUrl(),
+                    ServiceConfig.getReportingDatabaseUsername(), ServiceConfig.getReportingDatabasePassword());
+            AvailabilitySnapshotResult result = snapshotter.snapshot(jobDto.getId());
+            updateJob(jobDto, JobStatusDto.COMPLETED, "added=" + result.added() + " removed=" + result.removed(),
+                    OffsetDateTime.now(ZoneOffset.UTC), Math.toIntExact(result.recordCount()), null);
+        } catch (Exception e) {
+            log.error("Availability snapshot failed", e);
+            updateJob(jobDto, JobStatusDto.FAILED, e.getMessage(), OffsetDateTime.now(ZoneOffset.UTC), null, null);
+            throw e;
         }
     }
 

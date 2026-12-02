@@ -7,6 +7,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- New module `ds-reporting` with a daily availability snapshot: the ids "everybody" can find are stored as availability periods in a separate ds-reporting database, with migrations shipped as `ds-reporting-<version>-flyway.zip`.
+- ds-datahandler endpoint `POST /reporting/availabilitySnapshot` and job category `AVAILABILITY_SNAPSHOT`. Needs the config keys `reporting.licenseUrl` and `db_reporting.url`, `db_reporting.username`, `db_reporting.password`.
+
 ## [9.0.1](https://github.com/kb-dk/ds-backend/releases/tag/v9.0.1) - 2026-11-23
 
 ## [9.0.0](https://github.com/kb-dk/ds-backend/releases/tag/v9.0.0) - 2026-11-13

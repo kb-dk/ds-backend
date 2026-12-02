@@ -68,6 +68,16 @@ db_p3summaries:
   password: "${p3summaries_database_password}"
   connectionPoolSize: 3
 
+# ds-reporting: daily availability snapshot (POST /reporting/availabilitySnapshot)
+db_reporting:
+  url: "jdbc:postgresql://postgres-reporting:5432/${reporting_database}"
+  username: "${reporting_database_username}"
+  password: "${reporting_database_password}"
+
+reporting:
+  # ds-license, used to get the filter query that defines what "everybody" can find
+  licenseUrl: "${license_url}"
+
 # The ds-present server used for xslt
 present:
   url: "${present_url}"

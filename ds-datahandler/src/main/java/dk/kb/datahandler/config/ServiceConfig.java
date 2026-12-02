@@ -574,6 +574,22 @@ public class ServiceConfig {
         return serviceConfig.getValue("db_p3summaries.connectionPoolSize", Integer.class);
     }
 
+    public static String getReportingLicenseUrl() {
+        return serviceConfig.getValue("reporting.licenseUrl", String.class);
+    }
+
+    public static String getReportingJdbcUrl() {
+        return serviceConfig.getValue("db_reporting.url", String.class);
+    }
+
+    public static String getReportingDatabaseUsername() {
+        return serviceConfig.getValue("db_reporting.username", String.class);
+    }
+
+    public static String getReportingDatabasePassword() {
+        return serviceConfig.getValue("db_reporting.password", String.class);
+    }
+
     /**
      * Set (or overwrite) a single configuration property at runtime, without touching any configuration file
      * and without restarting the service. See {@code ds-storage}'s {@code ServiceConfig} for the full rationale.

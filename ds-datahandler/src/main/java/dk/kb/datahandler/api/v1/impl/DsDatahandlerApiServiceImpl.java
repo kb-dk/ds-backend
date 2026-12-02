@@ -155,6 +155,15 @@ public class DsDatahandlerApiServiceImpl extends ImplBase implements DsDatahandl
     }
 
     @Override
+    public void availabilitySnapshot() {
+        try {
+            DsDatahandlerFacade.availabilitySnapshot();
+        } catch (Exception e) {
+            throw handleException(e);
+        }
+    }
+
+    @Override
     public void transcriptionsLoad() {
         try {
             DsDatahandlerFacade.transcriptionsLoad();

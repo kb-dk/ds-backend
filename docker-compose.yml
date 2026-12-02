@@ -124,6 +124,8 @@ services:
         condition: service_healthy
       flyway-datahandler:
         condition: service_completed_successfully
+      flyway-reporting:
+        condition: service_completed_successfully
     environment:
       TZ: UTC
     healthcheck:
@@ -376,6 +378,38 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  postgres-reporting:
+    image: postgres:13.23-alpine3.21
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_READ_SEARCH
+      - FOWNER
+      - SETGID
+      - SETUID
+    container_name: ds-postgres-reporting
+    environment:
+      TZ: UTC
+      POSTGRES_DB: digisam
+      POSTGRES_USER: digisam
+      POSTGRES_PASSWORD: p0stgr3s
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready --username=$${POSTGRES_USER} --dbname=$${POSTGRES_DB}" ]
+      interval: 60s
+      timeout: 5s
+      retries: 5
+      start_interval: 5s
+      start_period: 5s
+    ports:
+      - "8094:5432"
+    volumes:
+      - postgres_reporting_data:/var/lib/postgresql/data
+    networks:
+      - postgres_network
+    security_opt:
+      - no-new-privileges:true
+
   flyway-storage:
     image: redgate/flyway:13.5.0-alpine
     container_name: local-storage-flyway
@@ -410,6 +444,24 @@ services:
       - postgres_network
     depends_on:
       postgres-datahandler:
+        condition: service_healthy
+
+  flyway-reporting:
+    image: redgate/flyway:13.5.0-alpine
+    container_name: local-reporting-flyway
+    command:
+      - "-url=jdbc:postgresql://postgres-reporting:5432/digisam"
+      - "-user=digisam"
+      - "-password=p0stgr3s"
+      - "-locations=filesystem:/ds-reporting/flyway/sql"
+      - "-connectRetries=60"
+      - "migrate"
+    volumes:
+      - ./ds-reporting/src/main/resources/db/migration/ds-reporting:/ds-reporting/flyway/sql
+    networks:
+      - postgres_network
+    depends_on:
+      postgres-reporting:
         condition: service_healthy
 
   flyway-license:
@@ -468,6 +520,7 @@ volumes:
   solr_data:
   keycloak_data:
   postgres_datahandler_data:
+  postgres_reporting_data:
   postgres_storage_data:
   postgres_license_data:
 
