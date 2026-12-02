@@ -113,7 +113,9 @@ public class SolrUtils {
      * and posted to solr individually, on {@code solr.indexingThreads} threads. The batch is committed when
      * all its records are done, and mTime is then advanced to the mTime of its last record.
      * <p>
-     * A failing record is logged and skipped. A failing commit aborts the run.
+     * A failing record is logged. If {@code solr.indexingStopOnError} is true, the run then stops before the
+     * batch is committed. Otherwise the record is skipped. A 401 from ds-present or a failing commit always
+     * stops the run.
      *
      * @param origin    where the records come from. Has to be registered with DS-Storage
      * @param sinceTime A long representation of time since epoch. Exclusive. {@code null} is treated as 0.
@@ -130,6 +132,7 @@ public class SolrUtils {
         URL solrCommitUrl = buildSolrUpdateUrl(true);
 
         final int batchSize = ServiceConfig.getSolrBatchSize();
+        final boolean stopOnError = ServiceConfig.isSolrIndexingStopOnError();
 
         long mTime = sinceTime == null ? 0L : sinceTime;
         long documents = 0L;
@@ -171,6 +174,9 @@ public class SolrUtils {
                 // Blocks until every record in the batch is done. The results are in the order of the tasks.
                 List<Future<RecordIndexResult>> futures = invokeAll(executor, tasks);
 
+                int batchFailures = 0;
+                RecordIndexResult firstFailure = null;
+                RecordIndexResult unauthorized = null;
                 for (int i = 0; i < records.size(); i++) {
                     RecordIndexResult result = resultOf(futures.get(i));
                     boolean deleted = Boolean.TRUE.equals(records.get(i).getDeleted());
@@ -185,11 +191,32 @@ public class SolrUtils {
                         continue;
                     }
 
-                    // Logged and skipped. mTime still advances past the record.
+                    // Skipped unless the run stops below.
                     failedRecords++;
-                    log.warn("Skipping record '{}' from origin '{}'. ds-present status: {}, solr status: {}. Response: {}",
+                    batchFailures++;
+                    if (firstFailure == null) {
+                        firstFailure = result;
+                    }
+                    if (unauthorized == null && result.getPresentStatus() == HttpURLConnection.HTTP_UNAUTHORIZED) {
+                        unauthorized = result;
+                    }
+                    log.warn("Failed to index record '{}' from origin '{}'. ds-present status: {}, solr status: {}. Response: {}",
                             result.getRecordId(), origin, result.getPresentStatus(), result.getSolrStatus(),
                             result.getExceptionMessage());
+                }
+
+                // A 401 is not a record error: every record after it would fail too.
+                if (unauthorized != null) {
+                    throw new InternalServiceException("ds-present answered 401 for record '" +
+                            unauthorized.getRecordId() + "'. The access token is invalid or expired. " +
+                            "The batch after mTime " + mTime + " is not committed.");
+                }
+                if (stopOnError && firstFailure != null) {
+                    throw new InternalServiceException(batchFailures + " record(s) failed in the batch after mTime " +
+                            mTime + ". First: record '" + firstFailure.getRecordId() + "', ds-present status " +
+                            firstFailure.getPresentStatus() + ", solr status " + firstFailure.getSolrStatus() +
+                            ". The batch is not committed, as solr.indexingStopOnError is true. " +
+                            "See the log for the responses.");
                 }
 
                 if (lastSolrResponse != null) {
