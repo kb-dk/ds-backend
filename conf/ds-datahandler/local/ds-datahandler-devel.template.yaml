@@ -48,6 +48,9 @@ solr:
   batchSize: 500
   # Number of records indexed in parallel within a batch.
   indexingThreads: 10
+  # If true, a record that fails to index stops the run before its batch is committed.
+  # If false, the record is logged and skipped, and the job is marked FAILED when the run ends.
+  indexingStopOnError: true
 
 db:
   url: "jdbc:postgresql://postgres-datahandler:5432/${datahandler_database}"
