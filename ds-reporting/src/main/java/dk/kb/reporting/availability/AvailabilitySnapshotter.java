@@ -135,6 +135,7 @@ public class AvailabilitySnapshotter {
         connection.setAutoCommit(false);
         try {
             checkAfterLatestSnapshot(connection, capturedAt);
+            // TODO: Is it even possible to do this in PROD. With the READ-ONLY environment.
             try (Statement statement = connection.createStatement()) {
                 statement.execute("CREATE TEMP TABLE staging (record_id VARCHAR PRIMARY KEY) ON COMMIT DROP");
             }
