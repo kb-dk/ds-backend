@@ -668,7 +668,7 @@ class KalturaValidationUnitTest {
     }
 
     @Test
-    void validateKalturaIds_thenPagesEachOriginFromLastMTime() {
+    void validateKalturaIds_whenPaging_thenFetchNextPageFromLastMTime() {
         // Arrange
         DsRecordMinimalDto first = new DsRecordMinimalDto();
         first.setId("record-1");

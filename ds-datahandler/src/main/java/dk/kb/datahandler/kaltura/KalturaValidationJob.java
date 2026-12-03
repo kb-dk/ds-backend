@@ -81,7 +81,12 @@ public class KalturaValidationJob {
      * Validate all records in one origin, paging through storage by mTime in batches of
      * {@link DsKalturaClientBase#MAX_BATCH_SIZE}. Each batch's statuses are fetched from Kaltura in one call.
      *
+     * @param storageClient storageClient for fetching and updating records
+     * @param origin Origin of records
+     * @param dryRun If true, no Kaltura entries are deleted and no kalturaIds are cleared in storage. What would
+     *  have been done is only logged.
      * @param summary Records that are (or would be) cleared or marked with an error are added to this.
+     *
      * @throws InternalServiceException If fetching records from storage or statuses from Kaltura fails, or if
      *                                  handling a record fails.
      */
@@ -100,7 +105,7 @@ public class KalturaValidationJob {
                 log.error(errorMessage);
                 throw new InternalServiceException(errorMessage, e);
             }
-            log.debug("Loaded storage records for kaltura validation. origin={}, mTime={}, #records={}",
+            log.debug("Loaded storage records for kaltura validation. origin={}, mTime={}, records={}",
                     origin, mTimeFrom, records.size());
             if (records.isEmpty()) {
                 return;
@@ -176,7 +181,7 @@ public class KalturaValidationJob {
                 log.info("{}Kaltura entry='{}' for id='{}' does not exist in Kaltura. {} clear kalturaId.",
                         prefix, kalturaId, id, verb);
                 if (!dryRun) {
-                        storageClient.updateKalturaIdForRecord(fileId, null);
+                    storageClient.updateKalturaIdForRecord(fileId, null);
                 }
                 summary.addNotFound();
             } else { //Never delete on a status this job does not know
