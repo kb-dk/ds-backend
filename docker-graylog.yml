@@ -128,6 +128,7 @@ services:
       GRAYLOG_AUTH: admin:admin
     volumes:
       - ./conf/graylog/init-graylog.sh:/init-graylog.sh:ro
+      - ./conf/graylog/rules:/rules:ro
     networks:
       - graylog_network
     restart: "no"

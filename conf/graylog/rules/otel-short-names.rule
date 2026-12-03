@@ -1,0 +1,9 @@
+// Short field names for the OpenTelemetry resource attributes service.name and service.version,
+// so they are easy to use as columns in searches. Applied by graylog-init (init-graylog.sh).
+rule "otel short names"
+when
+  has_field("otel_resource_attributes_service_name")
+then
+  set_field("service", to_string($message.otel_resource_attributes_service_name));
+  set_field("version", to_string($message.otel_resource_attributes_service_version, "unknown"));
+end

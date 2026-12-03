@@ -2,6 +2,9 @@
 # Sets up Graylog for the local stack, creating only what does not exist yet:
 #   - an OpenTelemetry (gRPC) input on port 4317 (plaintext, no TLS)
 #   - one stream per service, routed on the OpenTelemetry service.name
+#   - a pipeline rule per *.rule file in GRAYLOG_RULES_DIR, all in the pipeline "OpenTelemetry",
+#     which is connected to the service streams. Unlike inputs and streams, rules and the
+#     pipeline are updated on every run, so changes to the rule files take effect.
 #
 # Usage: init-graylog.sh service [service ...]
 #   Each argument is a service name (its OpenTelemetry service.name) that gets its own stream,
@@ -18,6 +21,9 @@ GRAYLOG_AUTH="${GRAYLOG_AUTH:-admin:admin}"
 OTEL_INPUT_TYPE="org.graylog.inputs.otel.OTelGrpcInput"
 # Field the OpenTelemetry input stores the resource attribute service.name in
 SERVICE_NAME_FIELD="otel_resource_attributes_service_name"
+# Directory with pipeline rules (*.rule files in Graylog's rule language)
+GRAYLOG_RULES_DIR="${GRAYLOG_RULES_DIR:-/rules}"
+PIPELINE_TITLE="OpenTelemetry"
 
 api() {
   curl --silent --show-error --user "${GRAYLOG_AUTH}" --header 'Accept: application/json' --header 'X-Requested-By: graylog-init' "${@}"
@@ -111,6 +117,79 @@ create_service_stream() {
   echo "Stream '${service}' created and started."
 }
 
+# Prints the id of the stream with the given title (empty if there is none).
+stream_id_by_title() {
+  api --fail "${GRAYLOG_URL}/api/streams" \
+    | jq --raw-output --arg title "${1}" '.streams[] | select(.title == $title) | .id'
+}
+
+# Creates or updates (by title) a pipeline rule or pipeline, so Graylog matches the given source.
+#   kind: rule or pipeline; title: its title; source: its source in Graylog's rule language
+apply_pipeline_object() {
+  kind="${1}"
+  title="${2}"
+  source="${3}"
+  url="${GRAYLOG_URL}/api/system/pipelines/${kind}"
+  existing="$(api --fail "${url}" | jq --compact-output --arg title "${title}" 'first(.[] | select(.title == $title)) // empty')"
+  data="$(jq --null-input --arg title "${title}" --arg source "${source}" '{ title: $title, description: "Managed by graylog-init (init-graylog.sh)", source: $source }')"
+  if [ -z "${existing}" ]; then
+    echo "Creating ${kind} '${title}' ..."
+    if ! response="$(api --fail-with-body --request POST --header 'Content-Type: application/json' "${url}" --data "${data}")"; then
+      echo "ERROR: Creating ${kind} '${title}' failed: ${response}" >&2
+      exit 1
+    fi
+  elif [ "$(printf '%s' "${existing}" | jq --raw-output '.source')" = "${source}" ]; then
+    echo "The ${kind} '${title}' is up to date."
+  else
+    echo "Updating ${kind} '${title}' ..."
+    id="$(printf '%s' "${existing}" | jq --raw-output '.id')"
+    if ! response="$(api --fail-with-body --request PUT --header 'Content-Type: application/json' "${url}/${id}" --data "${data}")"; then
+      echo "ERROR: Updating ${kind} '${title}' failed: ${response}" >&2
+      exit 1
+    fi
+  fi
+}
+
+# Applies every *.rule file in GRAYLOG_RULES_DIR, puts the rules in one stage of the pipeline
+# PIPELINE_TITLE, and connects that pipeline to the given service streams (and only those).
+apply_pipeline() {
+  pipeline_rules=""
+  for rule_file in "${GRAYLOG_RULES_DIR}"/*.rule; do
+    [ -e "${rule_file}" ] || continue
+    # The title is the name in the rule's first line: rule "<title>"
+    title="$(sed -n 's/^rule "\(.*\)".*$/\1/p' "${rule_file}" | head -n 1)"
+    if [ -z "${title}" ]; then
+      echo "ERROR: No 'rule \"<title>\"' line in ${rule_file}." >&2
+      exit 1
+    fi
+    apply_pipeline_object rule "${title}" "$(cat "${rule_file}")"
+    pipeline_rules="${pipeline_rules}  rule \"${title}\"
+"
+  done
+  if [ -z "${pipeline_rules}" ]; then
+    echo "No rules in ${GRAYLOG_RULES_DIR}, no pipeline created."
+    return
+  fi
+
+  apply_pipeline_object pipeline "${PIPELINE_TITLE}" "pipeline \"${PIPELINE_TITLE}\"
+stage 0 match either
+${pipeline_rules}end"
+
+  pipeline_id="$(api --fail "${GRAYLOG_URL}/api/system/pipelines/pipeline" \
+    | jq --raw-output --arg title "${PIPELINE_TITLE}" 'first(.[] | select(.title == $title)) | .id')"
+  stream_ids="[]"
+  for service in "${@}"; do
+    stream_ids="$(printf '%s' "${stream_ids}" | jq --compact-output --arg id "$(stream_id_by_title "${service}")" '. + [$id]')"
+  done
+  connection_data="$(jq --null-input --arg pipeline_id "${pipeline_id}" --argjson stream_ids "${stream_ids}" \
+    '{ pipeline_id: $pipeline_id, stream_ids: $stream_ids }')"
+  echo "Connecting pipeline '${PIPELINE_TITLE}' to the streams: ${*}"
+  if ! response="$(api --fail-with-body --request POST --header 'Content-Type: application/json' "${GRAYLOG_URL}/api/system/pipelines/connections/to_pipeline" --data "${connection_data}")"; then
+    echo "ERROR: Connecting pipeline '${PIPELINE_TITLE}' failed: ${response}" >&2
+    exit 1
+  fi
+}
+
 wait_for_api
 create_otel_input
 
@@ -120,5 +199,8 @@ if [ "${#}" -eq 0 ]; then
 fi
 
 for service in "${@}"; do
+  stream_id=$(stream_id_by_title "${service}")
   create_service_stream "${service}"
 done
+
+apply_pipeline "${@}"
