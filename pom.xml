@@ -319,8 +319,6 @@
     </dependencyManagement>
     <build>
         <plugins>
-            <!-- Fetches the OpenTelemetry Java agent to target/otel/opentelemetry-javaagent.jar.
-                 The Dockerfile copies it into the Tomcat image (currently bff only) and attaches it with -javaagent. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-dependency-plugin</artifactId>
