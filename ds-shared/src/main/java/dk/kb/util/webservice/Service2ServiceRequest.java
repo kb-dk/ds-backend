@@ -56,9 +56,19 @@ public class Service2ServiceRequest {
     * @return DtoObject (objectClass) of the same type as given as input. Use null as input for void API methods that has no return dto.
     * @throws ServiceException If anything unexpected happens.   
     **/    
-    public static <T> T httpCallWithOAuthToken (URI uri , String httpMethod, T objectClass, Object postJsonDto) throws ServiceException {                 
-        //The token (message) will be set if the service method that initiated this call required OAuth token. 
-        String token= getOAuth2Token();
+    public static <T> T httpCallWithOAuthToken (URI uri , String httpMethod, T objectClass, Object postJsonDto) throws ServiceException {
+        //The token (message) will be set if the service method that initiated this call required OAuth token.
+        return httpCallWithOAuthToken(uri, httpMethod, objectClass, postJsonDto, getOAuth2Token());
+    }
+
+    /**
+     * As {@link #httpCallWithOAuthToken(URI, String, Object, Object)}, with the OAuth token given explicitly.
+     * Use this on a thread other than the request thread, where {@link #getOAuth2Token()} returns null.
+     *
+     * @param token OAuth2 access token. May be null.
+     */
+    public static <T> T httpCallWithOAuthToken(URI uri, String httpMethod, T objectClass, Object postJsonDto,
+                                               String token) throws ServiceException {
         Map<String, String> requestHeaders= new HashMap<String, String>();
             if (postJsonDto != null) { // only set application/json if and DTO is posted as JSON.
                 requestHeaders.put("Content-Type", "application/json");
@@ -245,14 +255,19 @@ public class Service2ServiceRequest {
       * 
       */
      private static ServiceException mapServiceException(int statusCode, String message) {
-         switch (statusCode) {                      
-         case 400:            
-            return new InvalidArgumentServiceException(message);
+         ServiceException exception;
+         switch (statusCode) {
+         case 400:
+             exception = new InvalidArgumentServiceException(message);
+             break;
          case 404:
-             return new NotFoundServiceException(message);
-        default:
-            return new InternalServiceException(message);
-        }         
+             exception = new NotFoundServiceException(message);
+             break;
+         default:
+             exception = new InternalServiceException(message);
+         }
+         exception.setRemoteStatus(statusCode);
+         return exception;
      }
 
     private static String readErrorBody(HttpURLConnection con) {

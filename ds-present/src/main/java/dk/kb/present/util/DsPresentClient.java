@@ -94,17 +94,26 @@ public class DsPresentClient {
      * @throws ServiceException if fails to make API call
      */
     public String getRecord(String id, FormatDto format) throws ServiceException {
+        return getRecord(id, format, Service2ServiceRequest.getOAuth2Token());
+    }
+
+    /**
+     * As {@link #getRecord(String, FormatDto)}, with the OAuth token given explicitly. Use this on a thread other
+     * than the request thread, where the token cannot be read from the CXF message.
+     *
+     * @param token OAuth2 access token. May be null.
+     */
+    public String getRecord(String id, FormatDto format, String token) throws ServiceException {
         try {
-        URI uri = new URIBuilder(serviceURI)
-                .appendPathSegments("record",id)                                                                                   
-                .addParameter("format",""+format.toString())
-                .build();           
-        return Service2ServiceRequest.httpCallWithOAuthToken(uri,"GET", new String(),null);       
+            URI uri = new URIBuilder(serviceURI)
+                    .appendPathSegments("record", id)
+                    .addParameter("format", "" + format.toString())
+                    .build();
+            return Service2ServiceRequest.httpCallWithOAuthToken(uri, "GET", new String(), null, token);
+        } catch (URISyntaxException e) {
+            log.error("Invalid url:" + e.getMessage());
+            throw new InternalServiceException(CLIENT_URL_EXCEPTION);
         }
-        catch (URISyntaxException e) {
-            log.error("Invalid url:"+e.getMessage());
-            throw new InternalServiceException(CLIENT_URL_EXCEPTION);               
-         }          
     }
 
     /**

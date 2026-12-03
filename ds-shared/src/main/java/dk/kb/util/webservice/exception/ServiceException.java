@@ -15,6 +15,9 @@ public class ServiceException extends RuntimeException {
     private String mimeType = "text/plain";
     private Object entity = null;
 
+    /** HTTP status from the remote service, if the exception was created from its response. */
+    private Integer remoteStatus = null;
+
 	public Response.Status getResponseStatus() {
 		return responseStatus;
 	}
@@ -91,7 +94,10 @@ public class ServiceException extends RuntimeException {
 	 * but wrapping the old exception and stating the given message.
 	 */
 	public static ServiceException extend(ServiceException inner, String message) {
-		return new ServiceException(message, inner.getMimeType(), inner.getEntity(), inner, inner.getResponseStatus());
+		ServiceException extended = new ServiceException(
+				message, inner.getMimeType(), inner.getEntity(), inner, inner.getResponseStatus());
+		extended.setRemoteStatus(inner.getRemoteStatus());
+		return extended;
 	}
 
 	/**
@@ -111,5 +117,17 @@ public class ServiceException extends RuntimeException {
 
 	public Object getEntity() {
 		return entity == null ? getMessage() : entity;
+	}
+
+	/**
+	 * @return the HTTP status from the remote service, or null if the exception was not created from a
+	 *         response, e.g. after a connection failure.
+	 */
+	public Integer getRemoteStatus() {
+		return remoteStatus;
+	}
+
+	public void setRemoteStatus(Integer remoteStatus) {
+		this.remoteStatus = remoteStatus;
 	}
 }

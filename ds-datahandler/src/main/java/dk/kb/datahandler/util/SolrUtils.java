@@ -15,11 +15,12 @@ import dk.kb.datahandler.solr.RecordIndexResult;
 import dk.kb.datahandler.solr.SolrIndexResponse;
 import dk.kb.datahandler.solr.SolrResponseHeader;
 import dk.kb.present.model.v1.FormatDto;
+import dk.kb.present.util.DsPresentClient;
 import dk.kb.storage.model.v1.DsRecordMinimalDto;
 import dk.kb.storage.util.DsStorageClient;
 import dk.kb.util.webservice.Service2ServiceRequest;
 import dk.kb.util.webservice.exception.InternalServiceException;
-import org.apache.commons.io.IOUtils;
+import dk.kb.util.webservice.exception.ServiceException;
 import org.apache.hc.core5.net.URIBuilder;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrQuery;
@@ -31,7 +32,6 @@ import org.slf4j.LoggerFactory;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.MalformedURLException;
 import java.net.URISyntaxException;
@@ -123,7 +123,7 @@ public class SolrUtils {
      */
     public static SolrIndexResponse indexOrigin(String origin, Long sinceTime) {
         DsStorageClient storageClient = new DsStorageClient(ServiceConfig.getDsStorageUrl());
-        final String presentUrl = ServiceConfig.getDsPresentUrl();
+        DsPresentClient presentClient = new DsPresentClient(ServiceConfig.getDsPresentUrl());
 
         // The OAuth token is in a CXF thread local on the request thread. Worker threads get this copy.
         final String accessToken = Service2ServiceRequest.getOAuth2Token();
@@ -168,7 +168,7 @@ public class SolrUtils {
                     final String recordId = record.getId();
                     tasks.add(Boolean.TRUE.equals(record.getDeleted())
                             ? () -> deleteSingleRecord(solrUpdateUrl, recordId)
-                            : () -> indexSingleRecord(presentUrl, accessToken, solrUpdateUrl, recordId));
+                            : () -> indexSingleRecord(presentClient, accessToken, solrUpdateUrl, recordId));
                 }
 
                 // Blocks until every record in the batch is done. The results are in the order of the tasks.
@@ -253,58 +253,29 @@ public class SolrUtils {
     /**
      * Transform a single record in ds-present and post it to solr. Solr is only called when ds-present
      * answers 200. Failures do not throw; they are reported in the returned {@link RecordIndexResult}.
-     * Runs on a worker thread.
-     * <p>
-     * DsPresentClient is not used: it reads the OAuth token from a CXF thread local that does not exist on
-     * a worker thread, and it does not return the HTTP status.
+     * Runs on a worker thread, so the OAuth token is passed explicitly.
      *
-     * @param presentUrl    base URL for the remote ds-present.
+     * @param presentClient client for the remote ds-present.
      * @param accessToken   OAuth token captured on the request thread. May be null.
      * @param solrUpdateUrl the solr update handler. Must not carry a commit parameter.
      * @param recordId      the record to transform and index.
      * @return the outcome for this record.
      */
     static RecordIndexResult indexSingleRecord(
-            String presentUrl, String accessToken, URL solrUpdateUrl, String recordId) {
+            DsPresentClient presentClient, String accessToken, URL solrUpdateUrl, String recordId) {
         String solrDocument;
         try {
-            URL recordUrl = new URIBuilder(presentUrl)
-                    .appendPathSegments("record", recordId)
-                    .addParameter("format", FormatDto.SOLRJSON.getValue())
-                    .build().toURL();
-
-            HttpURLConnection connection = (HttpURLConnection) recordUrl.openConnection();
-            connection.setRequestMethod("GET");
-            connection.setConnectTimeout(30 * 1000); // Same timeouts as HttpPostUtil
-            connection.setReadTimeout(60 * 1000);
-            if (accessToken != null) {
-                connection.setRequestProperty("Authorization", "Bearer " + accessToken);
-            }
-
-            int presentStatus = connection.getResponseCode();
-            String body = readBody(connection, presentStatus);
-            if (presentStatus != 200) {
-                return RecordIndexResult.presentFailed(recordId, presentStatus, body);
-            }
-            solrDocument = body;
+            solrDocument = presentClient.getRecord(recordId, FormatDto.SOLRJSON, accessToken);
+        } catch (ServiceException e) {
+            // The remote status is null when ds-present did not answer.
+            Integer status = e.getRemoteStatus();
+            return RecordIndexResult.presentFailed(
+                    recordId, status == null ? RecordIndexResult.NOT_CALLED : status, e.getMessage());
         } catch (Exception e) {
             return RecordIndexResult.presentFailed(recordId, RecordIndexResult.NOT_CALLED, e.toString());
         }
 
         return postToSolr(solrUpdateUrl, recordId, "\"add\": { \"doc\" : " + solrDocument + " }");
-    }
-
-    /**
-     * Read the body of a response, from the error stream when the status is not 200.
-     *
-     * @param connection a connected {@link HttpURLConnection}.
-     * @param status     the HTTP status of the response.
-     * @return the response body, or the empty string if there was none.
-     */
-    private static String readBody(HttpURLConnection connection, int status) throws IOException {
-        try (InputStream in = status == 200 ? connection.getInputStream() : connection.getErrorStream()) {
-            return in == null ? "" : IOUtils.toString(in, StandardCharsets.UTF_8);
-        }
     }
 
     /**
