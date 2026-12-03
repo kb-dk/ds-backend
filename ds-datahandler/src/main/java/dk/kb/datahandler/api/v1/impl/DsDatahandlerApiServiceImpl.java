@@ -1,13 +1,10 @@
 package dk.kb.datahandler.api.v1.impl;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dk.kb.datahandler.api.v1.DsDatahandlerApi;
-import dk.kb.datahandler.config.ServiceConfig;
 import dk.kb.datahandler.facade.DsDatahandlerFacade;
 import dk.kb.datahandler.model.v1.IndexTypeDto;
 import dk.kb.datahandler.model.v1.RecordsCountDto;
 import dk.kb.datahandler.model.v1.SearchIngestTypeDto;
-import dk.kb.datahandler.model.v1.OaiTargetDto;
 import dk.kb.datahandler.webservice.KBAuthorizationInterceptor;
 import dk.kb.util.webservice.ImplBase;
 import dk.kb.util.webservice.exception.InvalidArgumentServiceException;
@@ -34,8 +31,6 @@ import javax.ws.rs.core.UriInfo;
 import javax.ws.rs.ext.Providers;
 import java.io.InputStream;
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
 
 /**
  * ds-datahandler
@@ -44,7 +39,6 @@ import java.util.List;
 @InInterceptors(interceptors = "dk.kb.datahandler.webservice.KBAuthorizationInterceptor")
 public class DsDatahandlerApiServiceImpl extends ImplBase implements DsDatahandlerApi {
     private static final Logger log = LoggerFactory.getLogger(DsDatahandlerApiServiceImpl.class);
-    private static final ObjectMapper JSON = new ObjectMapper();
 
     // How to access the various web contexts. See https://cxf.apache.org/docs/jax-rs-basics.html#JAX-RSBasics-Contextannotations
     @Context
@@ -92,22 +86,6 @@ public class DsDatahandlerApiServiceImpl extends ImplBase implements DsDatahandl
         }
     }
     
-    /**
-     * @return a copy of the target with passwords masked. The configured target is used for harvesting and is not changed.
-     */
-    public static OaiTargetDto withMaskedPasswords(OaiTargetDto target) {
-        OaiTargetDto copy = JSON.convertValue(target, OaiTargetDto.class);
-        copy.setPassword(mask(copy.getPassword()));
-        if (copy.getPreservicaSearch() != null) {
-            copy.getPreservicaSearch().setPassword(mask(copy.getPreservicaSearch().getPassword()));
-        }
-        return copy;
-    }
-
-    private static String mask(String password) {
-        return password == null || password.isEmpty() ? password : "********";
-    }
-
     @Override
     public Integer preservicaIngestFull(String oaiTarget, SearchIngestTypeDto type) {
         log.debug("preservicaIngestFull(oaiTarget='{}', type='{}') called with call details: {}",
@@ -132,22 +110,6 @@ public class DsDatahandlerApiServiceImpl extends ImplBase implements DsDatahandl
             int numberIngested = DsDatahandlerFacade.oaiIngestDelta(oaiTarget);
             return numberIngested;
         } catch (Exception e){
-            throw handleException(e);
-        }
-    }
-
-    @Override
-    public List<OaiTargetDto> getOaiTargetsConfiguration() {
-        try {            
-            log.debug("getOaiTargetsConfiguration() called with call details: {}", getCallDetails());
-            //return as list. Internal they are saved in HashMap since they are retrieved by name when harvesting.
-            List<OaiTargetDto> targets = new ArrayList<OaiTargetDto>();
-            HashMap<String, OaiTargetDto> oaiTargets = ServiceConfig.getOaiTargets();            
-            for (String target : oaiTargets.keySet()) {
-                targets.add(withMaskedPasswords(oaiTargets.get(target)));
-            }
-            return targets;
-        } catch (Exception e) {
             throw handleException(e);
         }
     }

@@ -133,20 +133,6 @@ paths:
                 items:
                   type: string
 
-  /oai/config:
-    get:
-      tags:
-        - '${project.name}'
-      summary: 'Retrieve list of configured OAI-PMH targets'
-      operationId: getOaiTargetsConfiguration
-      responses:
-        '200':
-          description: 'The full list of configured OAI-PMH targets will all parameters. The name is the key used when starting a new import.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/OaiTargetList'
-
   /oai/import/full:
     get:
       tags:
@@ -520,11 +506,6 @@ components:
         gitCommitTime:
           type: string
           description: 'The time for the latest commit of the deplyed branch.'
-
-    OaiTargetList:
-      type: array
-      items:
-        $ref: '#/components/schemas/OaiTarget'
 
     OaiTarget:
       type: object
