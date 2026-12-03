@@ -18,6 +18,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   table.
 - Added new database connection to remote `p3summaries` database. OPS need to add extra database connection properties
   in `ds-datahandler-application.properties` file.
+- `/kaltura/validate` checks the kalturaIds of `ds.tv` and `ds.radio` records against Kaltura. Entries still
+  being processed (`IMPORT`, `PRECONVERT`, `PENDING`) or waiting for moderation are skipped. Entries that Kaltura
+  failed or rejected are kept and the kalturaId is marked `ERROR_KALTURA_TRANSCODING`, `ERROR_KALTURA_IMPORT`,
+  `ERROR_KALTURA_BLOCKED` or `ERROR_KALTURA_SCAN`. To retry a marked record, delete the entry in Kaltura, then
+  clear the kalturaId. `NO_CONTENT` entries are deleted and their kalturaId cleared, as are kalturaIds not
+  found in Kaltura. Records without a referenceId are skipped. Supports `dryRun`, which is not recorded in the job log.
+  Solr is not reindexed by the job; changed records are picked up by the next delta index, after which cleared
+  records are uploaded again by `/kaltura/deltaupload`.
+- `/kaltura/validate` and `/kaltura/deltaupload` can not run at the same time. Starting one while the other is
+  running is rejected. A dry run of `/kaltura/validate` is not blocked and does not block.
 
 ### Changed
 

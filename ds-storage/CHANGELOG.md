@@ -21,12 +21,17 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   if no match was found.
 - Added endpoint `GET /summary/created/latest` that return latest `created` datetime from `summaries` table.
   It can be null, if `summaries` table is empty.
+- `StreamErrorType` values `ERROR_KALTURA_TRANSCODING`, `ERROR_KALTURA_IMPORT`, `ERROR_KALTURA_BLOCKED` and
+    `ERROR_KALTURA_SCAN`.
+- Added new method `/records/minimalJson` that returns JSON, similar to the streaming response from `/records/minimal`. The streaming method should be removed later. deleted flag added to `DsRecordMinimalDto`. Method added to `DsStorageClient`.
+
 
 ### Changed
 
 - Rename method `latestCreated` to `latestCreatedRerunCluster` so it does not collide when `summaries` is implemented.
 - Renamed endpoint `POST rerun-cluster` -> `POST rerun-clusters`.
 - `CreatedDto` is changed to also return id of the latest created row.
+- `/record/updateKalturaId` with a blank kalturaId clears the kalturaId. `DsStorageClient.updateKalturaIdForRecord(referenceId, null)` sends it blank.
 
 ## [9.0.1](https://github.com/kb-dk/ds-backend/releases/tag/v9.0.1) - 2026-11-23
 
