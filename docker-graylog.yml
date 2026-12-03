@@ -112,7 +112,10 @@ services:
   # It does not depend on graylog (graylog depends on it, so it starts with graylog); the
   # script itself waits up to 10 minutes for the Graylog API to become available.
   graylog-init:
-    image: curlimages/curl:8.23.0
+    build:
+      context: conf/graylog
+      dockerfile: Dockerfile.graylog-init
+    image: ds-graylog-init:latest
     container_name: ds-graylog-init
     entrypoint: [ "sh", "/init-graylog.sh" ]
     # Services that get their own stream (their OpenTelemetry service.name), one list item per
