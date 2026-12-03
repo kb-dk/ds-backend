@@ -24,6 +24,7 @@
         <maven.compiler.target>17</maven.compiler.target>
         <org.junit.version>5.13.4</org.junit.version>
         <org.mockito.version>5.23.0</org.mockito.version>
+        <opentelemetry.javaagent.version>2.33.1</opentelemetry.javaagent.version>
     </properties>
     <modules>
         <module>ds-shared</module>
@@ -316,4 +317,34 @@
             </dependency>
         </dependencies>
     </dependencyManagement>
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <!-- Only run in the root project, not in every module -->
+                <inherited>false</inherited>
+                <executions>
+                    <execution>
+                        <id>copy-opentelemetry-javaagent</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>copy</goal>
+                        </goals>
+                        <configuration>
+                            <artifactItems>
+                                <artifactItem>
+                                    <groupId>io.opentelemetry.javaagent</groupId>
+                                    <artifactId>opentelemetry-javaagent</artifactId>
+                                    <version>${opentelemetry.javaagent.version}</version>
+                                    <destFileName>opentelemetry-javaagent.jar</destFileName>
+                                </artifactItem>
+                            </artifactItems>
+                            <outputDirectory>${project.build.directory}/otel</outputDirectory>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
 </project>

@@ -204,6 +204,11 @@ WORKDIR /usr/local/tomcat/conf/bff-configs
 
 # Copy files
 COPY --from=builder /build/bff/target/*.war /usr/local/tomcat/webapps/bff.war
+
+# OpenTelemetry Java agent (downloaded by the root pom.xml), attached to the JVM at startup
+COPY --from=builder /build/target/otel/opentelemetry-javaagent.jar /opt/otel/opentelemetry-javaagent.jar
+ENV CATALINA_OPTS="-javaagent:/opt/otel/opentelemetry-javaagent.jar"
+
 COPY --from=builder /build/conf/bff/local/bff.logback.xml .
 COPY --from=builder /build/conf/bff/local/bff-devel.template.yaml .
 COPY --from=builder /build/conf/bff/local/entrypoint.sh /entrypoint.sh
