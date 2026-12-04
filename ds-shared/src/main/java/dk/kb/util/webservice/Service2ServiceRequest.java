@@ -208,7 +208,7 @@ public class Service2ServiceRequest {
      */
      private static HttpURLConnection getHttpURLConnection(URI uri, String httpMethod, Map<String, String> requestHeaders, Object postJsonDto) throws IOException {
          //Do not log requestHeader since this would expose a valid OAuth token in the log file.
-         log.debug("Opening streaming connection to '{}' with, method={}, headers={}", uri, httpMethod,requestHeaders);
+         log.debug("Opening connection to '{}' with, method={}, headers={}", uri, httpMethod,requestHeaders);
          HttpURLConnection con = (HttpURLConnection) uri.toURL().openConnection();
          con.setRequestMethod(httpMethod);               
          con.setInstanceFollowRedirects(true);

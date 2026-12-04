@@ -201,8 +201,8 @@ public class SolrUtils {
                         unauthorized = result;
                     }
                     log.warn("Failed to index record '{}' from origin '{}'. ds-present status: {}, solr status: {}. Response: {}",
-                            result.getRecordId(), origin, result.getPresentStatus(), result.getSolrStatus(),
-                            result.getExceptionMessage());
+                            result.getRecordId(), origin, describeStatus(result.getPresentStatus()),
+                            describeStatus(result.getSolrStatus()), result.getExceptionMessage());
                 }
 
                 // A 401 is not a record error: every record after it would fail too.
@@ -214,7 +214,8 @@ public class SolrUtils {
                 if (stopOnError && firstFailure != null) {
                     throw new InternalServiceException(batchFailures + " record(s) failed in the batch after mTime " +
                             mTime + ". First: record '" + firstFailure.getRecordId() + "', ds-present status " +
-                            firstFailure.getPresentStatus() + ", solr status " + firstFailure.getSolrStatus() +
+                            describeStatus(firstFailure.getPresentStatus()) + ", solr status " +
+                            describeStatus(firstFailure.getSolrStatus()) +
                             ". The batch is not committed, as solr.indexingStopOnError is true. " +
                             "See the log for the responses.");
                 }
@@ -276,6 +277,14 @@ public class SolrUtils {
         }
 
         return postToSolr(solrUpdateUrl, recordId, "\"add\": { \"doc\" : " + solrDocument + " }");
+    }
+
+    /**
+     * @param status an HTTP status from {@link RecordIndexResult}.
+     * @return the status, or "not called" for {@link RecordIndexResult#NOT_CALLED}.
+     */
+    private static String describeStatus(int status) {
+        return status == RecordIndexResult.NOT_CALLED ? "not called" : String.valueOf(status);
     }
 
     /**
