@@ -100,10 +100,10 @@ public class ServiceConfig {
     private static int solrBatchSize = 100;
 
     /** Number of records indexed in parallel within a batch. */
-    private static int solrIndexingThreads = 10;
+    private static int solrIndexingThreads;
 
     /** Whether a record that fails to index stops the run. */
-    private static boolean solrIndexingStopOnError = true;
+    private static boolean solrIndexingStopOnError;
 
     private static int oaiRetryTimes = 5;
     private static int oaiRetrySeconds = 600;
@@ -200,8 +200,11 @@ public class ServiceConfig {
         solrWriteCollectionUrl = serviceConfig.getValue("solr.update.url", String.class);
         solrQueryUrl = serviceConfig.getValue("solr.queryUrl", String.class);
         solrBatchSize = serviceConfig.getValue("solr.batchSize", Integer.class);
-        solrIndexingThreads = getOptionalInt("solr.indexingThreads", 10);
-        solrIndexingStopOnError = serviceConfig.getOptionalValue("solr.indexingStopOnError", Boolean.class).orElse(true);
+        solrIndexingThreads = serviceConfig.getValue("solr.indexingThreads", Integer.class);
+        if (solrIndexingThreads < 1) {
+            throw new IllegalStateException("solr.indexingThreads must be at least 1, but was " + solrIndexingThreads);
+        }
+        solrIndexingStopOnError = serviceConfig.getValue("solr.indexingStopOnError", Boolean.class);
         dsPresentUrl = serviceConfig.getValue("present.url", String.class);
 
         // The kaltura.* block below is frequently absent or filled with non-functional placeholder values in the
@@ -406,8 +409,7 @@ public class ServiceConfig {
     }
 
     /**
-     * Number of records indexed in parallel within a batch. Defaults to 10 if {@code solr.indexingThreads}
-     * is absent from the configuration.
+     * Number of records indexed in parallel within a batch. Mandatory: {@code solr.indexingThreads}.
      */
     public static int getSolrIndexingThreads() {
         return solrIndexingThreads;
@@ -415,7 +417,7 @@ public class ServiceConfig {
 
     /**
      * If true, a record that fails to index stops the run before its batch is committed. If false, it is logged
-     * and skipped. Defaults to true if {@code solr.indexingStopOnError} is absent from the configuration.
+     * and skipped. Mandatory: {@code solr.indexingStopOnError}.
      */
     public static boolean isSolrIndexingStopOnError() {
         return solrIndexingStopOnError;
