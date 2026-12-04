@@ -7,6 +7,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [10.0.0](https://github.com/kb-dk/ds-backend/releases/tag/v10.0.0) - 2026-12-02
+
 ### Added
 
 - Added endpoint `POST /summaries` that calls `ds-storage` via DsStorageClient that fetch
