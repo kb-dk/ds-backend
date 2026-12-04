@@ -1,13 +1,13 @@
 package dk.kb.datahandler.api.v1.impl;
 
 import dk.kb.datahandler.api.v1.DsDatahandlerApi;
-import dk.kb.datahandler.config.ServiceConfig;
 import dk.kb.datahandler.facade.DsDatahandlerFacade;
+import dk.kb.datahandler.model.v1.IndexTypeDto;
 import dk.kb.datahandler.model.v1.RecordsCountDto;
-import dk.kb.datahandler.model.v1.TypeDto;
-import dk.kb.datahandler.model.v1.OaiTargetDto;
+import dk.kb.datahandler.model.v1.SearchIngestTypeDto;
 import dk.kb.datahandler.webservice.KBAuthorizationInterceptor;
 import dk.kb.util.webservice.ImplBase;
+import dk.kb.util.webservice.exception.InvalidArgumentServiceException;
 
 import org.apache.cxf.interceptor.InInterceptors;
 import org.apache.cxf.jaxrs.ext.MessageContext;
@@ -31,8 +31,6 @@ import javax.ws.rs.core.UriInfo;
 import javax.ws.rs.ext.Providers;
 import java.io.InputStream;
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
 
 /**
  * ds-datahandler
@@ -89,28 +87,29 @@ public class DsDatahandlerApiServiceImpl extends ImplBase implements DsDatahandl
     }
     
     @Override
-    public Integer oaiIngestDelta(String oaiTarget) {
-        log.debug("oaiIngestDelta(oaiTarget='{}') called with call details: {}", oaiTarget, getCallDetails());
+    public Integer preservicaIngestFull(String oaiTarget, SearchIngestTypeDto type) {
+        log.debug("preservicaIngestFull(oaiTarget='{}', type='{}') called with call details: {}",
+                  oaiTarget, type, getCallDetails());
         try {
-            int numberIngested = DsDatahandlerFacade.oaiIngestDelta(oaiTarget);
-            return numberIngested;
+            if (type == null) {
+                throw new InvalidArgumentServiceException("type must be 'full' or 'resume'");
+            }
+            return switch (type) {
+                case FULL -> DsDatahandlerFacade.preservicaIngestFull(oaiTarget);
+                case RESUME -> DsDatahandlerFacade.preservicaIngestResume(oaiTarget);
+            };
         } catch (Exception e){
             throw handleException(e);
         }
     }
 
     @Override
-    public List<OaiTargetDto> getOaiTargetsConfiguration() {
-        try {            
-            log.debug("getOaiTargetsConfiguration() called with call details: {}", getCallDetails());
-            //return as list. Internal they are saved in HashMap since they are retrieved by name when harvesting.
-            List<OaiTargetDto> targets = new ArrayList<OaiTargetDto>();
-            HashMap<String, OaiTargetDto> oaiTargets = ServiceConfig.getOaiTargets();            
-            for (String target : oaiTargets.keySet()) {
-                targets.add(oaiTargets.get(target));                               
-            }
-            return targets;
-        } catch (Exception e) {
+    public Integer oaiIngestDelta(String oaiTarget) {
+        log.debug("oaiIngestDelta(oaiTarget='{}') called with call details: {}", oaiTarget, getCallDetails());
+        try {
+            int numberIngested = DsDatahandlerFacade.oaiIngestDelta(oaiTarget);
+            return numberIngested;
+        } catch (Exception e){
             throw handleException(e);
         }
     }
@@ -127,7 +126,7 @@ public class DsDatahandlerApiServiceImpl extends ImplBase implements DsDatahandl
     }
 
     @Override
-    public String indexSolr(@NotNull String origin, TypeDto typeDto) {
+    public String indexSolr(@NotNull String origin, IndexTypeDto typeDto) {
         log.debug("indexSolr(origin='{}', ...) called with call details: {}", origin, getCallDetails());
         try {
             switch (typeDto){

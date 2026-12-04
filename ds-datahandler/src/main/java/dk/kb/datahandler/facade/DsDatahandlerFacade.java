@@ -11,6 +11,7 @@ import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -40,6 +41,9 @@ import dk.kb.datahandler.api.v1.impl.DsDatahandlerApiServiceImpl;
 import dk.kb.datahandler.config.ServiceConfig;
 
 import dk.kb.datahandler.oai.OaiHarvestClient;
+import dk.kb.datahandler.oai.OaiIdIngester;
+import dk.kb.datahandler.preservica.PreservicaApiClient;
+import dk.kb.datahandler.preservica.PreservicaSearchPager;
 import dk.kb.datahandler.kaltura.KalturaDeltaUploadJob;
 import dk.kb.datahandler.oai.OaiRecord;
 import dk.kb.datahandler.oai.OaiResponse;
@@ -55,6 +59,8 @@ import dk.kb.util.webservice.exception.ServiceException;
 
 public class DsDatahandlerFacade {
     private static final Logger log = LoggerFactory.getLogger(DsDatahandlerFacade.class);
+    // How far the Preservica search index may lag behind changes; see HarvestTimeUtil.lowerDatestampAfterFullIngest
+    private static final Duration SEARCH_INDEX_LAG_MARGIN = Duration.ofHours(1);
 
     private static DsStorageClient storageClient;
 
@@ -271,6 +277,126 @@ public class DsDatahandlerFacade {
         log.info("Full ingest of target={} completed with records={}", oaiTargetName, totalHarvested);
 
         return totalHarvested;
+    }
+
+    /**
+     * Full ingest of an OAI target where the records are listed with the Preservica Content API search, in
+     * {@code xip.updated} order, and fetched with OAI GetRecord. Each search page is ingested completely before the
+     * next is searched. The last {@code xip.updated} of each ingested page is stored as the target's full ingest
+     * progress. A successful run sets the OAI datestamp to the last ingested {@code xip.updated}, so the delta import
+     * continues from there, and removes the progress.
+     * <p>
+     * This discards any stored progress and starts from the start. Use {@link #preservicaIngestResume} to continue
+     * from it.
+     *
+     * @param oaiTargetName The name of the OAI target in the configuration. It must have a preservicaSearch block.
+     * @return Number of records processed by the filter.
+     */
+    public static Integer preservicaIngestFull(String oaiTargetName) {
+        return preservicaIngest(oaiTargetName, false);
+    }
+
+    /**
+     * Continue an unfinished {@link #preservicaIngestFull} from the stored progress, or start from the start if there
+     * is none.
+     *
+     * @param oaiTargetName The name of the OAI target in the configuration. It must have a preservicaSearch block.
+     * @return Number of records processed by the filter.
+     */
+    public static Integer preservicaIngestResume(String oaiTargetName) {
+        return preservicaIngest(oaiTargetName, true);
+    }
+
+    private static Integer preservicaIngest(String oaiTargetName, boolean resume) {
+        String user = DsDatahandlerApiServiceImpl.getCurrentUsername();
+        OaiTargetDto oaiTargetDto = ServiceConfig.getOaiTargets().get(oaiTargetName);
+        if (oaiTargetDto == null) {
+            throw new InvalidArgumentServiceException("No target found in configuration with name: '" + oaiTargetName +
+                    "'. See the config method for list of configured targets.");
+        }
+        PreservicaSearchDto search = oaiTargetDto.getPreservicaSearch();
+        if (search == null) {
+            throw new InvalidArgumentServiceException("OAI target '" + oaiTargetName +
+                                                      "' has no preservicaSearch configuration");
+        }
+        // Only read here: the job records where it starts, and startJob may still reject the call
+        HarvestTimeUtil.FullIngestProgress resumed = resume ? HarvestTimeUtil.loadFullIngestProgress(oaiTargetDto) : null;
+        Instant from = resumed == null ? null : resumed.updated();
+        // A resumed run keeps the start of the run it continues, as objects changed before that may not have been seen
+        Instant runStart = resumed == null ? Instant.now() : resumed.runStart();
+
+        PreservicaApiClient searchClient = new PreservicaApiClient(search);
+        PreservicaSearchPager pager = new PreservicaSearchPager(searchClient::search, search.getPageSize(), from);
+        OaiHarvestClient oaiClient = new OaiHarvestClient(oaiTargetDto, null);
+        OaiResponseFilter filter = createOaiFilter(oaiTargetDto, getDsStorageApiClient());
+        // Before startJob, so invalid config fails the call instead of leaving a RUNNING job that blocks the target.
+        // It starts no threads until the first ingest, so a call rejected by startJob leaks none.
+        OaiIdIngester ingester = new OaiIdIngester(oaiClient, filter, oaiTargetDto.getParallel(),
+                                                   oaiTargetDto.getMaxFailedRecords());
+
+        JobDto jobDto = startJob(TypeDto.PRESERVICA_SEARCH, CategoryDto.OAI_HARVEST, oaiTargetName,
+                                 from == null ? null : from.atOffset(ZoneOffset.UTC), user);
+        log.info("Starting Preservica search ingest of target '{}' from xip.updated {}{}, jobId '{}'",
+                 oaiTargetName, from == null ? "start" : from, from == null ? "" : " (resumed)", jobDto.getId());
+
+        // The xip.updated everything up to has been ingested; the next page starts from it
+        Instant progress = from;
+        long hits = 0;
+        try (ingester) {
+            if (!resume) {
+                // Only after startJob, which rejects the call while a run of this target is going, so its progress
+                // is kept
+                HarvestTimeUtil.deleteFullIngestProgress(oaiTargetDto);
+            }
+            while (true) {
+                List<PreservicaApiClient.Hit> page = pager.next();
+                if (page.isEmpty()) {
+                    break;
+                }
+                ingester.ingest(page.stream().map(PreservicaApiClient.Hit::oaiIdentifier).toList());
+                hits += page.size();
+                progress = page.get(page.size() - 1).updated();
+                HarvestTimeUtil.updateFullIngestProgress(oaiTargetDto,
+                        new HarvestTimeUtil.FullIngestProgress(progress, runStart));
+                log.info("Ingested {}/{} search hits for target '{}', processed={}, notFound={}, failed={}, " +
+                         "last xip.updated={}", hits, pager.getTotalHits(), oaiTargetName, ingester.getProcessed(),
+                         ingester.getNotFound(), ingester.getFailed().size(), progress);
+            }
+
+            long objects = hits - pager.getDuplicates();
+            StringBuilder message = new StringBuilder("hits=" + objects + ", duplicates=" + pager.getDuplicates() +
+                                                      ", notFound=" + ingester.getNotFound() +
+                                                      ", failed=" + ingester.getFailed().size());
+            String datestamp = HarvestTimeUtil.lowerDatestampAfterFullIngest(oaiTargetDto, runStart,
+                                                                             SEARCH_INDEX_LAG_MARGIN);
+            message.append(", OAI datestamp set to ").append(datestamp);
+            HarvestTimeUtil.deleteFullIngestProgress(oaiTargetDto);
+            message.append(", search=").append(searchClient.getSearchCalls())
+                   .append(", getRecord=").append(ingester.getGetRecordCalls())
+                   .append(", storage=").append(ingester.getStorageCalls())
+                   .append(", logins/refreshes=").append(searchClient.getAuthCalls());
+            message.append(failedIdentifiers(ingester));
+            updateJob(jobDto, JobStatusDto.COMPLETED, message.toString(), OffsetDateTime.now(ZoneOffset.UTC),
+                      ingester.getProcessed(), null);
+            log.info("Preservica search ingest of target '{}' completed: {}", oaiTargetName, message);
+            return ingester.getProcessed();
+        } catch (Exception e) {
+            String hint = "Call again with type=resume to continue from xip.updated " +
+                          (progress == null ? "the start" : progress);
+            log.error("Preservica search ingest of target '{}' failed, jobId '{}'. {}",
+                      oaiTargetName, jobDto.getId(), hint, e);
+            // A resume does not fetch the records skipped on pages before the failure again, so they are listed too
+            updateJob(jobDto, JobStatusDto.FAILED, e.getMessage() + " " + hint + failedIdentifiers(ingester),
+                      OffsetDateTime.now(ZoneOffset.UTC), filter.getProcessed(),
+                      progress == null ? null : progress.atOffset(ZoneOffset.UTC));
+            throw new InternalServiceException("Preservica search ingest of target '" + oaiTargetName +
+                    "' failed, jobId: " + jobDto.getId() + ". " + hint, e);
+        }
+    }
+
+    // Listed in the job message so they can be ingested again: the delta import only fetches them if they change
+    private static String failedIdentifiers(OaiIdIngester ingester) {
+        return ingester.getFailed().isEmpty() ? "" : ". Failed identifiers: " + String.join(",", ingester.getFailed());
     }
 
     /**
@@ -575,23 +701,7 @@ public class DsDatahandlerFacade {
         OaiHarvestClient client = new OaiHarvestClient(oaiTargetDto, from);
         OaiResponse response = client.next();
 
-        OaiResponseFilter oaiFilter;
-        if (oaiTargetDto.getFilter() == null) {
-            throw new IllegalStateException("The filter for OaiTargetDto '" + targetName + "' was null");
-        }
-        switch (oaiTargetDto.getFilter()) {
-            case DIRECT:
-                oaiFilter = new OaiResponseFilter(origin, dsAPI);
-                break;
-            case DR:
-                oaiFilter = new OaiResponseFilterDrArchive(origin, dsAPI);
-                break;
-            case PRESERVICA:
-                oaiFilter = new OaiResponseFilterPreservicaSeven(origin, dsAPI);
-                break;
-            default: throw new UnsupportedOperationException(
-                    "Unknown filter '" + oaiTargetDto.getFilter() + "' for target '" + targetName + "'");
-        }
+        OaiResponseFilter oaiFilter = createOaiFilter(oaiTargetDto, dsAPI);
 
         while (response.getRecords().size() > 0) {
             OaiRecord lastRecord = response.getRecords().get(response.getRecords().size()-1);
@@ -631,6 +741,23 @@ public class DsDatahandlerFacade {
         log.info("creating kaltura client for partnerID:" + partnerId);
         return new DsKalturaClient(kalturaUrl, userId, partnerId, token, tokenId, adminSecret,
                 sessionDurationSeconds, sessionRefreshThreshold, conversionQueueThreshold, conversionQueueDelaySeconds);
+    }
+
+    private static OaiResponseFilter createOaiFilter(OaiTargetDto oaiTargetDto, DsStorageClient dsAPI) {
+        String origin = oaiTargetDto.getDatasource();
+        if (oaiTargetDto.getFilter() == null) {
+            throw new IllegalStateException("The filter for OaiTargetDto '" + oaiTargetDto.getName() + "' was null");
+        }
+        switch (oaiTargetDto.getFilter()) {
+            case DIRECT:
+                return new OaiResponseFilter(origin, dsAPI);
+            case DR:
+                return new OaiResponseFilterDrArchive(origin, dsAPI);
+            case PRESERVICA:
+                return new OaiResponseFilterPreservicaSeven(origin, dsAPI);
+            default: throw new UnsupportedOperationException(
+                    "Unknown filter '" + oaiTargetDto.getFilter() + "' for target '" + oaiTargetDto.getName() + "'");
+        }
     }
 
     public static DsStorageClient getDsStorageApiClient() {

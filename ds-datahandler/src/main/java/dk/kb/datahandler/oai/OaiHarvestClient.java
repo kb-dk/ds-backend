@@ -10,6 +10,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -38,6 +39,11 @@ import org.xml.sax.SAXException;
 
 public class OaiHarvestClient {
     private static final Logger log = LoggerFactory.getLogger(OaiHarvestClient.class);
+    // Shared so the parallel GetRecord calls reuse connections instead of creating a client per record
+    private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(30)).build();
+    // Without a timeout a request the server never answers blocks its thread, and with it the job, forever.
+    // Generous because a ListRecords page from Preservica can take minutes to produce.
+    private static final Duration REQUEST_TIMEOUT = Duration.ofMinutes(10);
 
     private OaiTargetDto oaiTarget = null;
     private boolean completed=false;
@@ -71,6 +77,7 @@ public class OaiHarvestClient {
         try {
             xmlResponse = getHttpResponse(uri, oaiTarget.getUsername(), oaiTarget.getPassword());
         } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             throw new InternalServiceException(e);
         }
 
@@ -129,7 +136,41 @@ public class OaiHarvestClient {
     }
 
     public ArrayList<OaiRecord> extractRecordsFromXml( Document document ) {
-        NodeList nList = document.getElementsByTagName("ListRecords"); //This is the OAI tag, not part of preservica data.
+        return extractRecordsFromXml(document, "ListRecords");
+    }
+
+    /**
+     * Fetch a single record with GetRecord. Holds no harvest state, so it can be called from several threads at once.
+     *
+     * @param identifier OAI identifier, for Preservica {@code oai:io:<uuid>}
+     * @return the record, or null if the OAI server does not know the identifier
+     */
+    public OaiRecord getRecord(String identifier) throws IOException {
+        String uri = oaiTarget.getUrl() + "?verb=GetRecord&metadataPrefix=" + oaiTarget.getMetadataprefix() +
+                     "&identifier=" + identifier;
+        try {
+            return parseGetRecord(getHttpResponse(uri, oaiTarget.getUsername(), oaiTarget.getPassword()), uri);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new InternalServiceException("Interrupted during OAI GetRecord: " + uri, e);
+        }
+    }
+
+    public OaiRecord parseGetRecord(String xmlResponse, String uri) {
+        Document document = sanitizeXml(xmlResponse, uri);
+        String errorCode = getErrorCode(document);
+        if ("idDoesNotExist".equals(errorCode)) {
+            return null;
+        }
+        if (errorCode != null) {
+            throw new InternalServiceException("OAI GetRecord failed with error '" + errorCode + "': " +
+                                               getErrorMessage(document) + " for " + uri);
+        }
+        return extractRecordsFromXml(document, "GetRecord").get(0);
+    }
+
+    private ArrayList<OaiRecord> extractRecordsFromXml(Document document, String verb) {
+        NodeList nList = document.getElementsByTagName(verb); //This is the OAI tag, not part of preservica data.
         Element recordsElement = (Element) nList.item(0); //always one.
         List<Element> elementList = new ArrayList<Element>();
         elementList.add(recordsElement);
@@ -177,6 +218,11 @@ public class OaiHarvestClient {
        return null;        
     }
 
+    private String getErrorCode(Document document) {
+        NodeList errors = document.getElementsByTagName("error");
+        return errors.getLength() == 0 ? null : ((Element) errors.item(0)).getAttribute("code");
+    }
+
     /**
      * If the OAI does not return valid XML, then we can not parse it.
      * All records in this document is lost and also those after because we have no resumption token
@@ -210,12 +256,11 @@ public class OaiHarvestClient {
      * Preservica 7 wants basic authentication in every single call.
      */
     protected static String getHttpResponse(String uri, String user, String password) throws IOException, InterruptedException {
-        HttpClient client = HttpClient.newBuilder().build();
-
         HttpRequest request = HttpRequest.newBuilder()                          
                 .uri(URI.create(uri))
                 .header("User-Agent", "Java 11 HttpClient Bot")
                 .header("Authorization", getBasicAuthenticationHeader(user, password))
+                .timeout(REQUEST_TIMEOUT)
                 .build();
 
         HttpResponse<String> response = null;
@@ -224,7 +269,7 @@ public class OaiHarvestClient {
         int sleepSeconds = ServiceConfig.getOaiRetrySeconds();
         while (attempt < maxRetries){
             try {
-                response = client.send(request, BodyHandlers.ofString());
+                response = HTTP.send(request, BodyHandlers.ofString());
 
                 //log.debug("http header:"+response.headers());
                 //log.debug("http body:"+response.body());if
@@ -235,7 +280,9 @@ public class OaiHarvestClient {
                 }
 
                 return response.body();
-            } catch (IOException | InterruptedException e) {
+            } catch (IOException e) {
+                // HttpTimeoutException is an IOException, so a timed out request is retried as well.
+                // InterruptedException is not caught: it means the job was cancelled, so no further calls are made.
                 attempt ++;
                 log.error("An error occurred when sending OAI-PMH request: '{}'. Retrying '{}' times, this was the '{}' time an error occurred. Sleeps for 30 seconds before " +
                                 "retrying. The exception thrown was: '{}'",

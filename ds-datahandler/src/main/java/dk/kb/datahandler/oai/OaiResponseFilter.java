@@ -34,6 +34,8 @@ public class OaiResponseFilter {
     protected final DsStorageClient storage;
     protected final String datasource;
     protected int processed = 0;
+    // Calls to ds-storage that stored or marked a record for deletion
+    private int storageCalls = 0;
 
     /**
      * @param datasource source for records. Default implementation uses this for {@code origin}.
@@ -82,12 +84,14 @@ public class OaiResponseFilter {
 
         if (oaiRecord.isDeleted()) {
             storage.markRecordForDelete(storageId);
+            storageCalls++;
         } else if (origin.isEmpty()){
             log.warn("OAI Record with ID: '{}', has empty origin, it is not added to DS-Storage.", oaiRecord.getId());
         }
         else {
             String parentID = getParentID(oaiRecord, origin);
             addOrUpdateRecord(oaiRecord, storageId, parentID, origin,referenceId);
+            storageCalls++;
         }
     }
 
@@ -129,6 +133,13 @@ public class OaiResponseFilter {
      */
     public int getProcessed() {
         return processed;
+    }
+
+    /**
+     * @return the number of calls to ds-storage that stored or marked a record for deletion.
+     */
+    public int getStorageCalls() {
+        return storageCalls;
     }
 
     /**
