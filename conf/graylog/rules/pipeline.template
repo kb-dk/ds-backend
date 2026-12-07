@@ -1,0 +1,8 @@
+// Pipeline connected to the service streams, filled in by graylog-init (init-graylog.sh):
+// the title placeholder becomes PIPELINE_TITLE, and the rules placeholder one line
+// `  rule "<title>"` per *.rule file in this directory (each line ends with a newline).
+// Do not write the placeholders in these comments: only their first occurrence is replaced.
+pipeline "@TITLE@"
+stage 0 match either
+@RULES@
+end
