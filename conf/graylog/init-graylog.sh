@@ -83,7 +83,7 @@ create_service_stream() {
     echo "Could not find the default index set, cannot create stream '${service}'." >&2
     exit 1
   fi
-  echo "Creating stream '${service}' (${SERVICE_NAME_FIELD} = ${service}) ..."
+
   stream_data='{
     "title": "'"${service}"'",
     "description": "Logs from the '"${service}"' service (OpenTelemetry service.name = '"${service}"')",
@@ -109,13 +109,7 @@ create_service_stream() {
     echo "ERROR: Starting stream '${service}' failed: ${stream_resume}" >&2
     exit 1
   fi
-  echo "Stream '${service}' created and started."
-}
-
-# Prints the id of the stream with the given title (empty if there is none).
-stream_id_by_title() {
-  api --fail "${GRAYLOG_URL}/api/streams" \
-    | jq --raw-output --arg title "${1}" 'first(.streams[] | select(.title == $title) | .id) // empty'
+  printf '%s' "${stream_id}"
 }
 
 # Creates or updates (by title) a pipeline rule or pipeline, so Graylog matches the given source.
@@ -193,9 +187,15 @@ if [ "${#}" -eq 0 ]; then
   exit 2
 fi
 
-for service in "${@}"; do
-  stream_id=$(stream_id_by_title "${service}")
-  create_service_stream "${service}"
-done
+# The rules and the pipeline are the same for every service, so they are applied once.
+pipeline_id="$(apply_pipeline_rules)"
 
-apply_pipeline "${@}"
+for service in "${@}"; do
+  stream_id="$(stream_id_by_title "${service}")"
+  if [ -n "${stream_id}" ]; then
+    echo "Stream '${service}' already exists (${stream_id})."
+  else
+    echo "Creating stream '${service}' (${SERVICE_NAME_FIELD} = ${service}) ..."
+    stream_id="$(create_service_stream "${service}")"
+  fi
+
