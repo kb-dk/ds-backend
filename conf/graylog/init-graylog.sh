@@ -78,11 +78,6 @@ default_index_set_id() {
 # Matches are removed from the Default Stream, so each service's logs are kept apart.
 create_service_stream() {
   service="${1}"
-  streams="$(api --fail "${GRAYLOG_URL}/api/streams")"
-  if printf '%s' "${streams}" | jq --exit-status --arg title "${service}" '.streams[] | select(.title == $title)' >/dev/null; then
-    echo "Stream '${service}' already exists."
-    return
-  fi
   index_set_id="$(default_index_set_id)"
   if [ -z "${index_set_id}" ]; then
     echo "Could not find the default index set, cannot create stream '${service}'." >&2
@@ -120,7 +115,7 @@ create_service_stream() {
 # Prints the id of the stream with the given title (empty if there is none).
 stream_id_by_title() {
   api --fail "${GRAYLOG_URL}/api/streams" \
-    | jq --raw-output --arg title "${1}" '.streams[] | select(.title == $title) | .id'
+    | jq --raw-output --arg title "${1}" 'first(.streams[] | select(.title == $title) | .id) // empty'
 }
 
 # Creates or updates (by title) a pipeline rule or pipeline, so Graylog matches the given source.
