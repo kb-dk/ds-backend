@@ -320,9 +320,9 @@ public class DsDatahandlerFacade {
             throw new InvalidArgumentServiceException("OAI target '" + oaiTargetName +
                                                       "' has no preservicaSearch configuration");
         }
-        Instant from = null;
+        OffsetDateTime from = null;
         // A resumed run keeps the start of the run it continues, as objects changed before that may not have been seen
-        Instant runStart = Instant.now();
+        OffsetDateTime runStart = OffsetDateTime.now(ZoneOffset.UTC);
         if (resume) {
             // Only read here: the job records where it starts, and startJob may still reject the call
             FullIngestProgress resumed = FullIngestProgress.load(oaiTargetDto);
@@ -342,12 +342,12 @@ public class DsDatahandlerFacade {
                                                    oaiTargetDto.getMaxFailedRecords());
 
         JobDto jobDto = startJob(TypeDto.PRESERVICA_SEARCH, CategoryDto.OAI_HARVEST, oaiTargetName,
-                                 from == null ? null : from.atOffset(ZoneOffset.UTC), user);
+                                 from, user);
         log.info("Starting Preservica search ingest of target '{}' from xip.updated {}{}, jobId '{}'",
                  oaiTargetName, from == null ? "start" : from, from == null ? "" : " (resumed)", jobDto.getId());
 
         // The xip.updated everything up to has been ingested; the next page starts from it
-        Instant progress = from;
+        OffsetDateTime progress = from;
         long hits = 0;
         try (ingester) {
             if (!resume) {
@@ -393,8 +393,7 @@ public class DsDatahandlerFacade {
                       oaiTargetName, jobDto.getId(), hint, e);
             // A resume does not fetch the records skipped on pages before the failure again, so they are listed too
             updateJob(jobDto, JobStatusDto.FAILED, e.getMessage() + " " + hint + failedIdentifiers(ingester),
-                      OffsetDateTime.now(ZoneOffset.UTC), filter.getProcessed(),
-                      progress == null ? null : progress.atOffset(ZoneOffset.UTC));
+                      OffsetDateTime.now(ZoneOffset.UTC), filter.getProcessed(), progress);
             throw new InternalServiceException("Preservica search ingest of target '" + oaiTargetName +
                     "' failed, jobId: " + jobDto.getId() + ". " + hint, e);
         }

@@ -3,6 +3,8 @@ package dk.kb.datahandler.preservica;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -25,7 +27,7 @@ public class PreservicaSearchPagerTest {
         }
 
         @Override
-        public PreservicaApiClient.SearchResult search(Instant from, int max) {
+        public PreservicaApiClient.SearchResult search(OffsetDateTime from, int max) {
             searches++;
             List<PreservicaApiClient.Hit> matching = hits.stream()
                     .filter(hit -> from == null || !hit.updated().isBefore(from))
@@ -41,9 +43,13 @@ public class PreservicaSearchPagerTest {
     private static List<PreservicaApiClient.Hit> hits(long... updatedMillis) {
         List<PreservicaApiClient.Hit> hits = new ArrayList<>();
         for (int i = 0; i < updatedMillis.length; i++) {
-            hits.add(new PreservicaApiClient.Hit("h" + i, Instant.ofEpochMilli(updatedMillis[i])));
+            hits.add(new PreservicaApiClient.Hit("h" + i, at(updatedMillis[i])));
         }
         return hits;
+    }
+
+    private static OffsetDateTime at(long millis) {
+        return OffsetDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneOffset.UTC);
     }
 
     private static List<String> drain(PreservicaSearchPager pager) {
@@ -116,7 +122,7 @@ public class PreservicaSearchPagerTest {
     public void next_whenFrom_thenStartsInclusiveAtFrom() {
         List<PreservicaApiClient.Hit> hits = hits(1, 2, 3, 3, 4, 5);
 
-        PreservicaSearchPager pager = new PreservicaSearchPager(new FakeSource(hits), 3, Instant.ofEpochMilli(3));
+        PreservicaSearchPager pager = new PreservicaSearchPager(new FakeSource(hits), 3, at(3));
 
         assertAllHitsInOrder(hits.subList(2, hits.size()), pager);
     }
@@ -128,7 +134,7 @@ public class PreservicaSearchPagerTest {
 
         assertEquals(List.of("h0", "h1", "h2"), ids(pager.next()));
         // h0 changes during the run, so it gets a later xip.updated and moves behind the paging
-        hits.set(0, new PreservicaApiClient.Hit("h0", Instant.ofEpochMilli(7)));
+        hits.set(0, new PreservicaApiClient.Hit("h0", at(7)));
         hits.sort(Comparator.comparing(PreservicaApiClient.Hit::updated));
         List<String> rest = drain(pager);
 

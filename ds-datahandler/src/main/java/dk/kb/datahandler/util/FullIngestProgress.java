@@ -10,7 +10,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
-import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 
@@ -24,7 +25,7 @@ import java.util.List;
  * @param runStart when the run that a resume continues was first started. A resume is a new call, so it must be
  *                 stored: it bounds the OAI datestamp the run sets when it completes.
  */
-public record FullIngestProgress(Instant updated, Instant runStart) {
+public record FullIngestProgress(OffsetDateTime updated, OffsetDateTime runStart) {
 
     /**
      * @return the progress of an unfinished full search ingest of the target, or null if none is in progress.
@@ -55,17 +56,21 @@ public record FullIngestProgress(Instant updated, Instant runStart) {
         }
         try {
             List<String> lines = Files.readAllLines(path, StandardCharsets.UTF_8);
-            return new FullIngestProgress(Instant.parse(lines.get(0).trim()), Instant.parse(lines.get(1).trim()));
+            return new FullIngestProgress(OffsetDateTime.parse(lines.get(0).trim()),
+                                          OffsetDateTime.parse(lines.get(1).trim()));
         } catch (IOException | DateTimeParseException | IndexOutOfBoundsException e) {
             throw new InternalServiceException("Could not read full ingest progress from file: " + fileName, e);
         }
     }
 
-    // Written to a temporary file and moved in place, so a run killed while writing never leaves a partial file
+    // Written to a temporary file and moved in place, so a run killed while writing never leaves a partial file.
+    // ISO_INSTANT always writes the seconds, where OffsetDateTime.toString() drops them when they are zero
     static void write(String fileName, FullIngestProgress progress) {
         Path tmp = Paths.get(fileName + ".tmp");
+        String content = DateTimeFormatter.ISO_INSTANT.format(progress.updated()) + "\n" +
+                         DateTimeFormatter.ISO_INSTANT.format(progress.runStart()) + "\n";
         try {
-            Files.writeString(tmp, progress.updated() + "\n" + progress.runStart() + "\n", StandardCharsets.UTF_8);
+            Files.writeString(tmp, content, StandardCharsets.UTF_8);
             Files.move(tmp, Paths.get(fileName), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException e) {
             throw new InternalServiceException("Could not write full ingest progress to file: " + fileName, e);

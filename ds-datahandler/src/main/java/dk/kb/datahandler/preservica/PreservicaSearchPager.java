@@ -1,7 +1,7 @@
 package dk.kb.datahandler.preservica;
 
 import dk.kb.datahandler.preservica.PreservicaApiClient.Hit;
-import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.List;
 
 /**
@@ -23,13 +23,13 @@ public class PreservicaSearchPager {
      */
     @FunctionalInterface
     public interface Search {
-        PreservicaApiClient.SearchResult search(Instant from, int max);
+        PreservicaApiClient.SearchResult search(OffsetDateTime from, int max);
     }
 
     private final Search search;
     private final int pageSize;
     // Inclusive xip.updated the next search starts from: the last xip.updated of the previous page
-    private Instant fromUpdated;
+    private OffsetDateTime fromUpdated;
     // Number of hits at fromUpdated that have already been returned
     private int returnedAtFromUpdated = 0;
     private long duplicates = 0;
@@ -39,7 +39,7 @@ public class PreservicaSearchPager {
     /**
      * @param from inclusive {@code xip.updated} to start from, or null to start from the beginning.
      */
-    public PreservicaSearchPager(Search search, int pageSize, Instant from) {
+    public PreservicaSearchPager(Search search, int pageSize, OffsetDateTime from) {
         if (pageSize < 2) {
             throw new IllegalArgumentException("pageSize must be at least 2, was " + pageSize);
         }
@@ -65,8 +65,8 @@ public class PreservicaSearchPager {
             return hits;
         }
 
-        Instant last = hits.get(hits.size() - 1).updated();
-        if (!done && hits.get(0).updated().equals(last)) {
+        OffsetDateTime last = hits.get(hits.size() - 1).updated();
+        if (!done && hits.get(0).updated().isEqual(last)) {
             throw new IllegalStateException("A full page of " + pageSize + " hits all have xip.updated " + last +
                                             ", which key-based paging cannot step past. " +
                                             "Increase preservicaSearch.pageSize");
@@ -93,7 +93,11 @@ public class PreservicaSearchPager {
         return duplicates;
     }
 
-    private static int countUpdatedAt(List<Hit> hits, Instant updated) {
-        return (int) hits.stream().filter(hit -> hit.updated().equals(updated)).count();
+    // isEqual compares the instant; equals would also compare the offset
+    private static int countUpdatedAt(List<Hit> hits, OffsetDateTime updated) {
+        if (updated == null) {
+            return 0;
+        }
+        return (int) hits.stream().filter(hit -> hit.updated().isEqual(updated)).count();
     }
 }

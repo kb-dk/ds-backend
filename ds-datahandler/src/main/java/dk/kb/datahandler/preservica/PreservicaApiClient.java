@@ -17,6 +17,9 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -45,7 +48,7 @@ public class PreservicaApiClient {
     /**
      * A search hit: the information object id and its {@code xip.updated}.
      */
-    public record Hit(String id, Instant updated) {
+    public record Hit(String id, OffsetDateTime updated) {
         /**
          * @return the OAI identifier of the information object, as used by OAI GetRecord.
          */
@@ -86,7 +89,7 @@ public class PreservicaApiClient {
      * @param from inclusive lower bound for {@code xip.updated}, or null for no lower bound.
      * @return the first {@code max} hits, sorted ascending on {@code xip.updated}.
      */
-    public SearchResult search(Instant from, int max) {
+    public SearchResult search(OffsetDateTime from, int max) {
         String query = query(from);
         String uri = baseUrl + "/api/content/search?q=" + urlEncode(query) + "&start=0&max=" + max +
                      "&metadata=" + urlEncode(PAGING_FIELD);
@@ -107,10 +110,12 @@ public class PreservicaApiClient {
      * @param from inclusive lower bound for {@code xip.updated}, or null for no lower bound.
      * @return the configured search expression with {@code q} set to the range and sorted on {@code xip.updated}.
      */
-    public String query(Instant from) {
-        // The search accepts ISO-8601 timestamps in ranges, not epoch milliseconds
+    public String query(OffsetDateTime from) {
+        // The search accepts ISO-8601 timestamps in ranges, not epoch milliseconds. ISO_INSTANT always writes the
+        // seconds, where OffsetDateTime.toString() drops them when they are zero
+        String range = from == null ? "" : PAGING_FIELD + ":[" + DateTimeFormatter.ISO_INSTANT.format(from) + " TO *]";
         return configuredQuery.deepCopy()
-                .put("q", from == null ? "" : PAGING_FIELD + ":[" + from + " TO *]")
+                .put("q", range)
                 .toString();
     }
 
@@ -172,10 +177,10 @@ public class PreservicaApiClient {
     }
 
     // The metadata of a hit is a list of {name, value}; xip.updated is epoch milliseconds
-    private static Instant extractUpdated(String id, JsonNode hitMetadata) {
+    private static OffsetDateTime extractUpdated(String id, JsonNode hitMetadata) {
         for (JsonNode field : hitMetadata) {
             if (PAGING_FIELD.equals(field.path("name").asText()) && field.path("value").isNumber()) {
-                return Instant.ofEpochMilli(field.path("value").asLong());
+                return OffsetDateTime.ofInstant(Instant.ofEpochMilli(field.path("value").asLong()), ZoneOffset.UTC);
             }
         }
         throw new InternalServiceException("Search hit '" + id + "' has no numeric " + PAGING_FIELD);

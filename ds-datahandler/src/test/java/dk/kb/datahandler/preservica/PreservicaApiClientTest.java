@@ -15,6 +15,8 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -103,7 +105,7 @@ public class PreservicaApiClientTest {
         PreservicaApiClient.SearchResult result = client().search(null, 10);
 
         assertEquals(2, result.totalHits());
-        assertEquals(new PreservicaApiClient.Hit("aaaa", Instant.ofEpochMilli(1532076564174L)), result.hits().get(0));
+        assertEquals(new PreservicaApiClient.Hit("aaaa", at(1532076564174L)), result.hits().get(0));
         assertEquals("bbbb", result.hits().get(1).id());
         assertEquals("oai:io:bbbb", result.hits().get(1).oaiIdentifier());
         assertEquals(List.of("login", "search:t1"), calls);
@@ -151,7 +153,7 @@ public class PreservicaApiClientTest {
 
     @Test
     public void query_whenRange_thenIsoAndConfiguredFields() throws IOException {
-        JsonNode query = JSON.readTree(client().query(Instant.ofEpochMilli(1532076564000L)));
+        JsonNode query = JSON.readTree(client().query(at(1532076564000L)));
 
         assertEquals("xip.updated:[2018-07-20T08:49:24Z TO *]", query.path("q").asText());
         assertEquals(JSON.readTree(QUERY).path("fields"), query.path("fields"));
@@ -183,5 +185,9 @@ public class PreservicaApiClientTest {
         assertThrows(InternalServiceException.class, () -> new PreservicaApiClient(search));
         search.setQuery("{\"sort\": []}");
         assertThrows(InternalServiceException.class, () -> new PreservicaApiClient(search));
+    }
+
+    private static OffsetDateTime at(long millis) {
+        return OffsetDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneOffset.UTC);
     }
 }

@@ -5,7 +5,6 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.text.SimpleDateFormat;
 import java.time.Duration;
-import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Date;
 import java.util.Locale;
@@ -59,8 +58,8 @@ public class HarvestTimeUtilTest {
         String file = new File("target/").getAbsolutePath() + "/testOaiLowerNone.txt";
         Files.deleteIfExists(Paths.get(file));
 
-        String datestamp = HarvestTimeUtil.lowerDatestampAfterFullIngest(
-                file, Instant.parse("2025-04-29T08:00:00.123Z"), Duration.ofHours(1));
+        String datestamp = HarvestTimeUtil.lowerDatestampInFile(
+                file, OffsetDateTime.parse("2025-04-29T08:00:00.123Z"), Duration.ofHours(1));
 
         assertEquals("2025-04-29T07:00:00Z", datestamp);
         assertEquals("2025-04-29T07:00:00Z", HarvestTimeUtil.loadLastHarvestTime(file));
@@ -71,8 +70,8 @@ public class HarvestTimeUtilTest {
         String file = new File("target/").getAbsolutePath() + "/testOaiLowerEarlier.txt";
         HarvestTimeUtil.updateDatestampForOaiTarget(file, "2025-01-01T00:00:00Z");
 
-        String datestamp = HarvestTimeUtil.lowerDatestampAfterFullIngest(
-                file, Instant.parse("2025-04-29T08:00:00Z"), Duration.ofHours(1));
+        String datestamp = HarvestTimeUtil.lowerDatestampInFile(
+                file, OffsetDateTime.parse("2025-04-29T08:00:00Z"), Duration.ofHours(1));
 
         assertEquals("2025-01-01T00:00:00Z", datestamp);
         assertEquals("2025-01-01T00:00:00Z", HarvestTimeUtil.loadLastHarvestTime(file));
@@ -83,8 +82,8 @@ public class HarvestTimeUtilTest {
         String file = new File("target/").getAbsolutePath() + "/testOaiLowerLater.txt";
         HarvestTimeUtil.updateDatestampForOaiTarget(file, "2025-04-29T07:30:00Z");
 
-        String datestamp = HarvestTimeUtil.lowerDatestampAfterFullIngest(
-                file, Instant.parse("2025-04-29T08:00:00Z"), Duration.ofHours(1));
+        String datestamp = HarvestTimeUtil.lowerDatestampInFile(
+                file, OffsetDateTime.parse("2025-04-29T08:00:00Z"), Duration.ofHours(1));
 
         assertEquals("2025-04-29T07:00:00Z", datestamp);
     }

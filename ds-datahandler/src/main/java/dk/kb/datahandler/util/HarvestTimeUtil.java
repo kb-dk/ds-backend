@@ -124,18 +124,16 @@ public class HarvestTimeUtil {
      *
      * @return the datestamp the target now has.
      */
-    public static synchronized String lowerDatestampAfterFullIngest(OaiTargetDto oaiTarget, Instant runStart,
+    public static synchronized String lowerDatestampAfterFullIngest(OaiTargetDto oaiTarget, OffsetDateTime runStart,
                                                                      Duration margin) {
-        return lowerDatestampAfterFullIngest(getFileNameFromOaiTarget(oaiTarget), runStart, margin);
+        return lowerDatestampInFile(getFileNameFromOaiTarget(oaiTarget), runStart, margin);
     }
 
-    protected static String lowerDatestampAfterFullIngest(String oaiTargetNameFile, Instant runStart,
-                                                          Duration margin) {
-        Instant datestamp = runStart.minus(margin).truncatedTo(ChronoUnit.SECONDS);
+    protected static String lowerDatestampInFile(String oaiTargetNameFile, OffsetDateTime runStart, Duration margin) {
+        OffsetDateTime datestamp = runStart.minus(margin).truncatedTo(ChronoUnit.SECONDS);
         if (Files.exists(Paths.get(oaiTargetNameFile))) {
             try {
-                Instant existing = parseModifiedTimeFromToOffsetDatetime(loadLastHarvestTime(oaiTargetNameFile))
-                        .toInstant();
+                OffsetDateTime existing = parseModifiedTimeFromToOffsetDatetime(loadLastHarvestTime(oaiTargetNameFile));
                 if (existing.isBefore(datestamp)) {
                     datestamp = existing;
                 }
@@ -143,7 +141,8 @@ public class HarvestTimeUtil {
                 throw new InternalServiceException("Could not read OAI datestamp from file: " + oaiTargetNameFile, e);
             }
         }
-        String value = datestamp.toString();
+        // ISO_INSTANT always writes the seconds, where OffsetDateTime.toString() drops them when they are zero
+        String value = DateTimeFormatter.ISO_INSTANT.format(datestamp);
         updateDatestampForOaiTarget(oaiTargetNameFile, value);
         return value;
     }
