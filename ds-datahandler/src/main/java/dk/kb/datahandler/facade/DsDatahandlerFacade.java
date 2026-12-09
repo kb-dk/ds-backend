@@ -319,11 +319,17 @@ public class DsDatahandlerFacade {
             throw new InvalidArgumentServiceException("OAI target '" + oaiTargetName +
                                                       "' has no preservicaSearch configuration");
         }
-        // Only read here: the job records where it starts, and startJob may still reject the call
-        HarvestTimeUtil.FullIngestProgress resumed = resume ? HarvestTimeUtil.loadFullIngestProgress(oaiTargetDto) : null;
-        Instant from = resumed == null ? null : resumed.updated();
+        Instant from = null;
         // A resumed run keeps the start of the run it continues, as objects changed before that may not have been seen
-        Instant runStart = resumed == null ? Instant.now() : resumed.runStart();
+        Instant runStart = Instant.now();
+        if (resume) {
+            // Only read here: the job records where it starts, and startJob may still reject the call
+            HarvestTimeUtil.FullIngestProgress resumed = HarvestTimeUtil.loadFullIngestProgress(oaiTargetDto);
+            if (resumed != null) {
+                from = resumed.updated();
+                runStart = resumed.runStart();
+            }
+        }
 
         PreservicaApiClient searchClient = new PreservicaApiClient(search);
         PreservicaSearchPager pager = new PreservicaSearchPager(searchClient::search, search.getPageSize(), from);
