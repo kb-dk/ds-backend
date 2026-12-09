@@ -48,6 +48,7 @@ import dk.kb.datahandler.kaltura.KalturaDeltaUploadJob;
 import dk.kb.datahandler.oai.OaiRecord;
 import dk.kb.datahandler.oai.OaiResponse;
 import dk.kb.datahandler.oai.OaiResponseFilter;
+import dk.kb.datahandler.util.FullIngestProgress;
 import dk.kb.datahandler.util.HarvestTimeUtil;
 import dk.kb.datahandler.util.SolrUtils;
 import dk.kb.kaltura.client.DsKalturaClient;
@@ -324,7 +325,7 @@ public class DsDatahandlerFacade {
         Instant runStart = Instant.now();
         if (resume) {
             // Only read here: the job records where it starts, and startJob may still reject the call
-            HarvestTimeUtil.FullIngestProgress resumed = HarvestTimeUtil.loadFullIngestProgress(oaiTargetDto);
+            FullIngestProgress resumed = FullIngestProgress.load(oaiTargetDto);
             if (resumed != null) {
                 from = resumed.updated();
                 runStart = resumed.runStart();
@@ -352,7 +353,7 @@ public class DsDatahandlerFacade {
             if (!resume) {
                 // Only after startJob, which rejects the call while a run of this target is going, so its progress
                 // is kept
-                HarvestTimeUtil.deleteFullIngestProgress(oaiTargetDto);
+                FullIngestProgress.delete(oaiTargetDto);
             }
             while (true) {
                 List<PreservicaApiClient.Hit> page = pager.next();
@@ -362,8 +363,7 @@ public class DsDatahandlerFacade {
                 ingester.ingest(page.stream().map(PreservicaApiClient.Hit::oaiIdentifier).toList());
                 hits += page.size();
                 progress = page.get(page.size() - 1).updated();
-                HarvestTimeUtil.updateFullIngestProgress(oaiTargetDto,
-                        new HarvestTimeUtil.FullIngestProgress(progress, runStart));
+                FullIngestProgress.save(oaiTargetDto, new FullIngestProgress(progress, runStart));
                 log.info("Ingested {}/{} search hits for target '{}', processed={}, notFound={}, failed={}, " +
                          "last xip.updated={}", hits, pager.getTotalHits(), oaiTargetName, ingester.getProcessed(),
                          ingester.getNotFound(), ingester.getFailed().size(), progress);
@@ -376,7 +376,7 @@ public class DsDatahandlerFacade {
             String datestamp = HarvestTimeUtil.lowerDatestampAfterFullIngest(oaiTargetDto, runStart,
                                                                              SEARCH_INDEX_LAG_MARGIN);
             message.append(", OAI datestamp set to ").append(datestamp);
-            HarvestTimeUtil.deleteFullIngestProgress(oaiTargetDto);
+            FullIngestProgress.delete(oaiTargetDto);
             message.append(", search=").append(searchClient.getSearchCalls())
                    .append(", getRecord=").append(ingester.getGetRecordCalls())
                    .append(", storage=").append(ingester.getStorageCalls())

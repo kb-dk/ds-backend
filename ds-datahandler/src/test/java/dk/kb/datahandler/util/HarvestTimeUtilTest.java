@@ -55,25 +55,6 @@ public class HarvestTimeUtilTest {
     }
 
     @Test
-    void fullIngestProgress_whenWrittenAndDeleted_thenLoadedUntilDeleted() throws Exception {
-        String file = new File("target/").getAbsolutePath() + "/testOai.fullingest.txt";
-        HarvestTimeUtil.deleteFullIngestProgress(file);
-        assertNull(HarvestTimeUtil.loadFullIngestProgress(file));
-
-        Instant runStart = Instant.parse("2025-04-29T08:00:00Z");
-        HarvestTimeUtil.writeFullIngestProgress(file, new HarvestTimeUtil.FullIngestProgress(
-                Instant.parse("2025-04-29T08:20:45.647Z"), runStart));
-        HarvestTimeUtil.writeFullIngestProgress(file, new HarvestTimeUtil.FullIngestProgress(
-                Instant.parse("2025-04-30T00:00:00Z"), runStart));
-        assertEquals(new HarvestTimeUtil.FullIngestProgress(Instant.parse("2025-04-30T00:00:00Z"), runStart),
-                     HarvestTimeUtil.loadFullIngestProgress(file));
-        assertFalse(Files.exists(Paths.get(file + ".tmp")));
-
-        HarvestTimeUtil.deleteFullIngestProgress(file);
-        assertNull(HarvestTimeUtil.loadFullIngestProgress(file));
-    }
-
-    @Test
     void lowerDatestampAfterFullIngest_whenNoDatestamp_thenRunStartMinusMargin() throws Exception {
         String file = new File("target/").getAbsolutePath() + "/testOaiLowerNone.txt";
         Files.deleteIfExists(Paths.get(file));
