@@ -679,8 +679,8 @@ public class DsDatahandlerFacade {
     }
 
    /**
-    * Record the outcome of a solr indexing job. A run with failed records is FAILED: the records are missing
-    * from the index, and a delta index will not retry them.
+    * Record the outcome of a solr indexing job: FAILED if any records could not be indexed, otherwise
+    * COMPLETED.
     *
     * @param jobDto            the job to close.
     * @param solrIndexResponse the result of the indexing run.

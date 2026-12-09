@@ -31,7 +31,7 @@ class RecordIndexResultTest {
         assertEquals(solrResponse, result.getSolrResponse());
     }
 
-    /** ds-present failed, so solr was never called and its status stays NOT_CALLED. */
+    /** ds-present failed: solr is not called, and its status is NOT_CALLED. */
     @Test
     void presentFailureReportsTheResponseAndLeavesSolrUncalled() {
         String presentResponse = "XSLT transformation failed for " + RECORD_ID;
@@ -46,7 +46,7 @@ class RecordIndexResultTest {
         assertNull(result.getSolrResponse());
     }
 
-    /** ds-present answered 200 and solr rejected the document, so this is not a ds-present failure. */
+    /** Solr rejected the document: a solr failure, not a ds-present failure. */
     @Test
     void solrFailureReportsTheResponseAndKeepsPresentAt200() {
         String solrResponse = "{\"error\":{\"msg\":\"unknown field 'titel'\",\"code\":400}}";
@@ -61,7 +61,7 @@ class RecordIndexResultTest {
         assertNull(result.getSolrResponse());
     }
 
-    /** No response at all, typically a timeout. The exception is reported in place of a response. */
+    /** No response, e.g. a connection failure. The exception is reported in place of a response. */
     @Test
     void noResponseIsReportedAsNotCalled() {
         RecordIndexResult result = RecordIndexResult.presentFailed(

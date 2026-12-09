@@ -56,8 +56,8 @@ public class Service2ServiceRequest {
     * @return DtoObject (objectClass) of the same type as given as input. Use null as input for void API methods that has no return dto.
     * @throws ServiceException If anything unexpected happens.   
     **/    
-    public static <T> T httpCallWithOAuthToken (URI uri , String httpMethod, T objectClass, Object postJsonDto) throws ServiceException {
-        //The token (message) will be set if the service method that initiated this call required OAuth token.
+    public static <T> T httpCallWithOAuthToken (URI uri , String httpMethod, T objectClass, Object postJsonDto) throws ServiceException {                 
+        //The token (message) will be set if the service method that initiated this call required OAuth token. 
         return httpCallWithOAuthToken(uri, httpMethod, objectClass, postJsonDto, getOAuth2Token());
     }
 

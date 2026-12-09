@@ -111,7 +111,8 @@ public class SolrUtils {
      * <p>
      * Record ids are fetched from ds-storage in batches. Within a batch each id is transformed by ds-present
      * and posted to solr individually, on {@code solr.indexingThreads} threads. The batch is committed when
-     * all its records are done, and mTime is then advanced to the mTime of its last record.
+     * all its records are done, and mTime is then advanced to the mTime of its last record. Records marked as
+     * deleted in ds-storage are deleted from solr without calling ds-present.
      * <p>
      * A failing record is logged. If {@code solr.indexingStopOnError} is true, the run then stops before the
      * batch is committed. Otherwise the record is skipped. A 401 from ds-present or a failing commit always
@@ -125,7 +126,6 @@ public class SolrUtils {
         DsStorageClient storageClient = new DsStorageClient(ServiceConfig.getDsStorageUrl());
         DsPresentClient presentClient = new DsPresentClient(ServiceConfig.getDsPresentUrl());
 
-        // The OAuth token is in a CXF thread local on the request thread. Worker threads get this copy.
         final String accessToken = Service2ServiceRequest.getOAuth2Token();
 
         URL solrUpdateUrl = buildSolrUpdateUrl(false);
@@ -141,7 +141,6 @@ public class SolrUtils {
         String lastSolrResponse = null;
 
         SolrIndexResponse finalResponse = new SolrIndexResponse();
-        // DsDatahandlerFacade calls intValue() on this, so it must not be null.
         finalResponse.setAllDocumentsIndexed(0L);
 
         log.info("Starting indexing of records with sinceTime: '{}' from origin: '{}'", sinceTime, origin);
@@ -149,8 +148,6 @@ public class SolrUtils {
         ExecutorService executor = Executors.newFixedThreadPool(ServiceConfig.getSolrIndexingThreads());
         try {
             while (true) {
-                // Minimal records have no data field. Soft deleted records are included and deleted in solr.
-                // No recordType filter: records of every type are sent to ds-present.
                 List<DsRecordMinimalDto> records = storageClient.getMinimalRecordsJson(origin, mTime, batchSize, true);
                 if (records == null || records.isEmpty()) {
                     log.info("No more records in ds-storage for origin '{}' after mTime {}. Indexing is up to date.",
@@ -164,14 +161,12 @@ public class SolrUtils {
 
                 List<Callable<RecordIndexResult>> tasks = new ArrayList<>(records.size());
                 for (DsRecordMinimalDto record : records) {
-                    // A soft deleted record keeps its data, so ds-present would return a normal document.
                     final String recordId = record.getId();
                     tasks.add(Boolean.TRUE.equals(record.getDeleted())
                             ? () -> deleteSingleRecord(solrUpdateUrl, recordId)
                             : () -> indexSingleRecord(presentClient, accessToken, solrUpdateUrl, recordId));
                 }
 
-                // Blocks until every record in the batch is done. The results are in the order of the tasks.
                 List<Future<RecordIndexResult>> futures = invokeAll(executor, tasks);
 
                 int batchFailures = 0;
@@ -191,7 +186,6 @@ public class SolrUtils {
                         continue;
                     }
 
-                    // Skipped unless the run stops below.
                     failedRecords++;
                     batchFailures++;
                     if (firstFailure == null) {
@@ -205,7 +199,6 @@ public class SolrUtils {
                             describeStatus(result.getSolrStatus()), result.getExceptionMessage());
                 }
 
-                // A 401 is not a record error: every record after it would fail too.
                 if (unauthorized != null) {
                     throw new InternalServiceException("ds-present answered 401 for record '" +
                             unauthorized.getRecordId() + "'. The access token is invalid or expired. " +
@@ -224,8 +217,6 @@ public class SolrUtils {
                     updateFinalResponse(lastSolrResponse, finalResponse, documents);
                 }
 
-                // Makes the batch searchable: autoCommit uses openSearcher=false and autoSoftCommit is off.
-                // Throws on failure, so mTime stays on the last committed batch.
                 commitSolr(solrCommitUrl);
 
                 mTime = records.get(records.size() - 1).getmTime();
@@ -254,10 +245,9 @@ public class SolrUtils {
     /**
      * Transform a single record in ds-present and post it to solr. Solr is only called when ds-present
      * answers 200. Failures do not throw; they are reported in the returned {@link RecordIndexResult}.
-     * Runs on a worker thread, so the OAuth token is passed explicitly.
      *
      * @param presentClient client for the remote ds-present.
-     * @param accessToken   OAuth token captured on the request thread. May be null.
+     * @param accessToken   OAuth token sent to ds-present. May be null.
      * @param solrUpdateUrl the solr update handler. Must not carry a commit parameter.
      * @param recordId      the record to transform and index.
      * @return the outcome for this record.
@@ -268,7 +258,6 @@ public class SolrUtils {
         try {
             solrDocument = presentClient.getRecord(recordId, FormatDto.SOLRJSON, accessToken);
         } catch (ServiceException e) {
-            // The remote status is null when ds-present did not answer.
             Integer status = e.getRemoteStatus();
             return RecordIndexResult.presentFailed(
                     recordId, status == null ? RecordIndexResult.NOT_CALLED : status, e.getMessage());
@@ -350,7 +339,6 @@ public class SolrUtils {
                     new ByteArrayInputStream(payload.getBytes(StandardCharsets.UTF_8)), "application/json");
             int solrStatus = solrServerConnection.getResponseCode();
 
-            // Solr reports failures both as an HTTP status and in the body.
             //Example body: {  "responseHeader":{    "rf":1,    "status":0,    "QTime":1348}}
             if (solrStatus != 200 || !solrResponse.contains("\"status\":0")) {
                 return RecordIndexResult.solrFailed(recordId, solrStatus, solrResponse);

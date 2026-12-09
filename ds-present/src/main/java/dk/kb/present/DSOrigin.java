@@ -132,7 +132,7 @@ public class DSOrigin {
 
     /**
      * Retrieve the record with the given id and transform it to the given format before delivery.
-     * A failing SolrJSON transformation is also written to the transformation errors log, as the bulk path does.
+     * A failing SolrJSON transformation is also written to the transformation errors log.
      *
      * @param recordID an ID for a record.
      * @param format the format of the record. See {@link #getViews()} for available formats.
@@ -151,7 +151,6 @@ public class DSOrigin {
                 try {
                     return view.apply(record);
                 } catch (RuntimeException e) {
-                    // Indexing requests SolrJSON per record. The bulk path logs these failures in the same place.
                     if (format == FormatDto.SOLRJSON) {
                         logTransformationError(record, format, e);
                     }
