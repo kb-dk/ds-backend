@@ -7,6 +7,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [10.0.0](https://github.com/kb-dk/ds-backend/releases/tag/v10.0.0) - 2026-12-02
+
 ### Added
 
 - Added new method `/records/minimalJson` that returns JSON, similar to the streaming response from `/records/minimal`.
