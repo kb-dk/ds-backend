@@ -209,6 +209,9 @@ COPY --from=builder /build/bff/target/*.war /usr/local/tomcat/webapps/bff.war
 COPY --from=builder /build/target/otel/opentelemetry-javaagent.jar /opt/otel/opentelemetry-javaagent.jar
 ENV CATALINA_OPTS="-javaagent:/opt/otel/opentelemetry-javaagent.jar"
 
+# bff's Maven coordinates; entrypoint.sh sends the version as the resource attribute service.version
+COPY --from=builder /build/bff/target/maven-archiver/pom.properties /opt/otel/bff-pom.properties
+
 COPY --from=builder /build/conf/bff/local/bff.logback.xml .
 COPY --from=builder /build/conf/bff/local/bff-devel.template.yaml .
 COPY --from=builder /build/conf/bff/local/entrypoint.sh /entrypoint.sh
