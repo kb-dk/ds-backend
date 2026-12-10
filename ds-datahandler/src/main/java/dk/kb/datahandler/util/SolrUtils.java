@@ -11,13 +11,17 @@ import dk.kb.datahandler.model.v1.CategoryDto;
 import dk.kb.datahandler.model.v1.JobDto;
 import dk.kb.datahandler.model.v1.JobStatusDto;
 import dk.kb.datahandler.model.v1.TypeDto;
+import dk.kb.datahandler.solr.RecordIndexResult;
 import dk.kb.datahandler.solr.SolrIndexResponse;
 import dk.kb.datahandler.solr.SolrResponseHeader;
 import dk.kb.present.model.v1.FormatDto;
 import dk.kb.present.util.DsPresentClient;
+import dk.kb.storage.model.v1.DsRecordMinimalDto;
+import dk.kb.storage.util.DsStorageClient;
+import dk.kb.util.webservice.Service2ServiceRequest;
 import dk.kb.util.webservice.exception.InternalServiceException;
-import dk.kb.util.webservice.stream.ContinuationInputStream;
-import org.apache.http.client.utils.URIBuilder;
+import dk.kb.util.webservice.exception.ServiceException;
+import org.apache.hc.core5.net.URIBuilder;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrQuery;
 import org.apache.solr.client.solrj.SolrServerException;
@@ -26,15 +30,23 @@ import org.apache.solr.client.solrj.response.QueryResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.MalformedURLException;
 import java.net.URISyntaxException;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
 
 public class SolrUtils {
     
@@ -53,6 +65,7 @@ public class SolrUtils {
     private static volatile boolean suggestIndexBuildRunning = false;
     
     private static final Logger log = LoggerFactory.getLogger(SolrUtils.class);
+
 
     /**
      * Get the latest MTime for records in the backing storage represented in the existing solr index
@@ -95,97 +108,293 @@ public class SolrUtils {
 
     /**
      * Index documents from a given origin into the configured solr index.
+     * <p>
+     * Record ids are fetched from ds-storage in batches. Within a batch each id is transformed by ds-present
+     * and posted to solr individually, on {@code solr.indexingThreads} threads. The batch is committed when
+     * all its records are done, and mTime is then advanced to the mTime of its last record. Records marked as
+     * deleted in ds-storage are deleted from solr without calling ds-present.
+     * <p>
+     * A failing record is logged. If {@code solr.indexingStopOnError} is true, the run then stops before the
+     * batch is committed. Otherwise the record is skipped. A 401 from ds-present or a failing commit always
+     * stops the run.
+     *
      * @param origin    where the records come from. Has to be registered with DS-Storage
-     * @param sinceTime A long representation of time since epoch.
+     * @param sinceTime A long representation of time since epoch. Exclusive. {@code null} is treated as 0.
      * @return          A status on how many records have been indexed.
      */
     public static SolrIndexResponse indexOrigin(String origin, Long sinceTime) {
-        //DS-present client
+        DsStorageClient storageClient = new DsStorageClient(ServiceConfig.getDsStorageUrl());
         DsPresentClient presentClient = new DsPresentClient(ServiceConfig.getDsPresentUrl());
-        // Solr update client
-        URL solrUpdateUrl;
-                
-        try {
-            solrUpdateUrl = new URIBuilder(ServiceConfig.getSolrUpdateUrl())
-                    .setParameter("commit", "true")
-                    .build().toURL();
-        } catch (MalformedURLException | URISyntaxException e) {
-            log.warn("Update URL for solr could not be constructed. Tried to build URL from '{}'.", ServiceConfig.getSolrUpdateUrl());
-            throw new InternalServiceException(e);
-        }
 
-        boolean hasMore=true;
-        long batchSize= ServiceConfig.getSolrBatchSize();
+        final String accessToken = Service2ServiceRequest.getOAuth2Token();
 
-        Long documents = 0L;
-        String solrResponse;
+        URL solrUpdateUrl = buildSolrUpdateUrl(false);
+        URL solrCommitUrl = buildSolrUpdateUrl(true);
+
+        final int batchSize = ServiceConfig.getSolrBatchSize();
+        final boolean stopOnError = ServiceConfig.isSolrIndexingStopOnError();
+
+        long mTime = sinceTime == null ? 0L : sinceTime;
+        long documents = 0L;
+        long deletedRecords = 0L;
+        long failedRecords = 0L;
+        String lastSolrResponse = null;
+
         SolrIndexResponse finalResponse = new SolrIndexResponse();
+        finalResponse.setAllDocumentsIndexed(0L);
+
         log.info("Starting indexing of records with sinceTime: '{}' from origin: '{}'", sinceTime, origin);
 
-        AtomicLong bytesCounter = new AtomicLong();
-        
-        while (hasMore) {
-            try (ContinuationInputStream<Long> solrDocsStream =
-                         presentClient.getRecordsJSON(origin, sinceTime,batchSize, FormatDto.SOLRJSON)) {
-                log.info("Indexing {} records from DS-storage origin '{}' to solr. '{}' records have been indexed through this request.",
-                        solrDocsStream.getRecordCount(), origin, documents);
+        ExecutorService executor = Executors.newFixedThreadPool(ServiceConfig.getSolrIndexingThreads());
+        try {
+            while (true) {
+                List<DsRecordMinimalDto> records = storageClient.getMinimalRecordsJson(origin, mTime, batchSize, true);
+                if (records == null || records.isEmpty()) {
+                    log.info("No more records in ds-storage for origin '{}' after mTime {}. Indexing is up to date.",
+                            origin, mTime);
+                    break;
+                }
 
-                //POST request to Solr using the inputstream
-                try {
-                    HttpURLConnection solrServerConnection = (HttpURLConnection) solrUpdateUrl.openConnection();
-                    solrResponse = HttpPostUtil.callPostWithBytesCounter(solrServerConnection, solrDocsStream , "application/json", bytesCounter);
+                log.info("Indexing {} records from DS-storage origin '{}' after mTime {}. " +
+                         "'{}' documents have been indexed through this request.",
+                         records.size(), origin, mTime, documents);
 
-                    if (bytesCounter.get() < 1000L * ServiceConfig.getSolrBatchSize()) {
-                        // Solr records contain approx. 1800 bytes, and they are probably only growing in size.
-                        // The tiniest I've seen is an average of 1500 bytes measured over 500 record.
-                        log.warn("The posted stream contained less than a thousand bytes pr record. " +
-                                    "Records could be missing data.");
+                List<Callable<RecordIndexResult>> tasks = new ArrayList<>(records.size());
+                for (DsRecordMinimalDto record : records) {
+                    final String recordId = record.getId();
+                    tasks.add(Boolean.TRUE.equals(record.getDeleted())
+                            ? () -> deleteSingleRecord(solrUpdateUrl, recordId)
+                            : () -> indexSingleRecord(presentClient, accessToken, solrUpdateUrl, recordId));
+                }
+
+                List<Future<RecordIndexResult>> futures = invokeAll(executor, tasks);
+
+                int batchFailures = 0;
+                RecordIndexResult firstFailure = null;
+                RecordIndexResult unauthorized = null;
+                for (int i = 0; i < records.size(); i++) {
+                    RecordIndexResult result = resultOf(futures.get(i));
+                    boolean deleted = Boolean.TRUE.equals(records.get(i).getDeleted());
+
+                    if (result.isSuccess()) {
+                        if (deleted) {
+                            deletedRecords++;
+                        } else {
+                            documents++;
+                        }
+                        lastSolrResponse = result.getSolrResponse();
+                        continue;
                     }
 
-                    if (!solrResponse.contains("\"status\":0")) {
-                        log.error("Unexpected reply from solr: '" + solrResponse + "'"); //Example: {  "responseHeader":{    "rf":1,    "status":0,    "QTime":1348}}
-                        throw new IOException ("Unexpected status from solr: '" + solrResponse + "'");
+                    failedRecords++;
+                    batchFailures++;
+                    if (firstFailure == null) {
+                        firstFailure = result;
                     }
-                } catch (IOException e) {
-                    log.warn("An error occurred when posting the records to Solr at: '{}'", solrUpdateUrl);
-                    throw new InternalServiceException(e);
+                    if (unauthorized == null && result.getPresentStatus() == HttpURLConnection.HTTP_UNAUTHORIZED) {
+                        unauthorized = result;
+                    }
+                    log.warn("Failed to index record '{}' from origin '{}'. ds-present status: {}, solr status: {}. Response: {}",
+                            result.getRecordId(), origin, describeStatus(result.getPresentStatus()),
+                            describeStatus(result.getSolrStatus()), result.getExceptionMessage());
                 }
 
-                if (solrDocsStream.getRecordCount() != null) {
-                    documents += solrDocsStream.getRecordCount();
-                    log.info("indexed #records="+solrDocsStream.getRecordCount());
+                if (unauthorized != null) {
+                    throw new InternalServiceException("ds-present answered 401 for record '" +
+                            unauthorized.getRecordId() + "'. The access token is invalid or expired. " +
+                            "The batch after mTime " + mTime + " is not committed.");
+                }
+                if (stopOnError && firstFailure != null) {
+                    throw new InternalServiceException(batchFailures + " record(s) failed in the batch after mTime " +
+                            mTime + ". First: record '" + firstFailure.getRecordId() + "', ds-present status " +
+                            describeStatus(firstFailure.getPresentStatus()) + ", solr status " +
+                            describeStatus(firstFailure.getSolrStatus()) +
+                            ". The batch is not committed, as solr.indexingStopOnError is true. " +
+                            "See the log for the responses.");
                 }
 
-                updateFinalResponse(solrResponse, finalResponse, documents);
-
-                hasMore=solrDocsStream.hasMore();        
-                if (hasMore) {                    
-                    sinceTime=solrDocsStream.getContinuationToken(); //Next batch start from here.
+                if (lastSolrResponse != null) {
+                    updateFinalResponse(lastSolrResponse, finalResponse, documents);
                 }
-            } catch (IOException e) {
-                log.warn("An error occurred when streaming records from DsPresent. DsPresentClient.getRecordsJSON() " +
-                        "was called with the following params: origin='{}', mTime='{}', maxRecords='{}', format='{}'",
-                        origin, sinceTime, batchSize, FormatDto.SOLRJSON);
-                throw new InternalServiceException(e);
+
+                commitSolr(solrCommitUrl);
+
+                mTime = records.get(records.size() - 1).getmTime();
             }
+        } finally {
+            executor.shutdown();
         }
-        log.info("Solr index completed for origin: '{}', mTime: {}, #docs: {}", origin, sinceTime, documents);
-                                
+
+        log.info("Solr index completed for origin: '{}', mTime: {}, #docs: {}, #deleted: {}, #failed records: {}",
+                origin, mTime, documents, deletedRecords, failedRecords);
+
+        finalResponse.setDeletedRecords(deletedRecords);
+        finalResponse.setFailedRecords(failedRecords);
+
         //Only build suggest for full index
-        if (sinceTime == null  || sinceTime == 0) {
-            log.info("Started building solr suggest-index (full index). Added document#=:"+finalResponse.getAllDocumentsIndexed());                
-            buildSuggestIndex();          
+        if (sinceTime == null || sinceTime == 0) {
+            log.info("Started building solr suggest-index (full index). Added document#=:"+finalResponse.getAllDocumentsIndexed());
+            buildSuggestIndex();
         }
         else {
             log.info("Skipping suggest build for delta-index");
-        }                
+        }
         return finalResponse;
+    }
+
+    /**
+     * Transform a single record in ds-present and post it to solr. Solr is only called when ds-present
+     * answers 200. Failures do not throw; they are reported in the returned {@link RecordIndexResult}.
+     *
+     * @param presentClient client for the remote ds-present.
+     * @param accessToken   OAuth token sent to ds-present. May be null.
+     * @param solrUpdateUrl the solr update handler. Must not carry a commit parameter.
+     * @param recordId      the record to transform and index.
+     * @return the outcome for this record.
+     */
+    static RecordIndexResult indexSingleRecord(
+            DsPresentClient presentClient, String accessToken, URL solrUpdateUrl, String recordId) {
+        String solrDocument;
+        try {
+            solrDocument = presentClient.getRecord(recordId, FormatDto.SOLRJSON, accessToken);
+        } catch (ServiceException e) {
+            Integer status = e.getRemoteStatus();
+            return RecordIndexResult.presentFailed(
+                    recordId, status == null ? RecordIndexResult.NOT_CALLED : status, e.getMessage());
+        } catch (Exception e) {
+            return RecordIndexResult.presentFailed(recordId, RecordIndexResult.NOT_CALLED, e.toString());
+        }
+
+        return postToSolr(solrUpdateUrl, recordId, "\"add\": { \"doc\" : " + solrDocument + " }");
+    }
+
+    /**
+     * @param status an HTTP status from {@link RecordIndexResult}.
+     * @return the status, or "not called" for {@link RecordIndexResult#NOT_CALLED}.
+     */
+    private static String describeStatus(int status) {
+        return status == RecordIndexResult.NOT_CALLED ? "not called" : String.valueOf(status);
+    }
+
+    /**
+     * Run every task and wait for all of them to finish.
+     *
+     * @param executor the pool to run the tasks on.
+     * @param tasks    one task per record in the batch.
+     * @return the results, in the order of the tasks.
+     * @throws InternalServiceException if the wait was interrupted.
+     */
+    private static List<Future<RecordIndexResult>> invokeAll(
+            ExecutorService executor, List<Callable<RecordIndexResult>> tasks) {
+        try {
+            return executor.invokeAll(tasks);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new InternalServiceException(e);
+        }
+    }
+
+    /**
+     * Read the result of a finished task.
+     *
+     * @param future a task from {@link #invokeAll}.
+     * @return the outcome for the record the task handled.
+     * @throws InternalServiceException if the task did not produce a result.
+     */
+    private static RecordIndexResult resultOf(Future<RecordIndexResult> future) {
+        try {
+            return future.get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new InternalServiceException(e);
+        } catch (ExecutionException e) {
+            throw new InternalServiceException(e);
+        }
+    }
+
+    /**
+     * Remove a single record from the solr index. ds-present is not involved.
+     *
+     * @param solrUpdateUrl the solr update handler. Must not carry a commit parameter.
+     * @param recordId      the record to remove from the index.
+     * @return the outcome for this record.
+     */
+    static RecordIndexResult deleteSingleRecord(URL solrUpdateUrl, String recordId) {
+        return postToSolr(solrUpdateUrl, recordId, "\"delete\": { \"id\": \"" + recordId + "\" }");
+    }
+
+    /**
+     * POST a single solr update command, either an add or a delete.
+     *
+     * @param solrUpdateUrl the solr update handler. Must not carry a commit parameter.
+     * @param recordId      the record the command concerns, used for reporting.
+     * @param command       a solr update command without the surrounding object.
+     * @return the outcome for this record.
+     */
+    private static RecordIndexResult postToSolr(URL solrUpdateUrl, String recordId, String command) {
+        String payload = "{\n" + command + "\n}\n";
+        try {
+            HttpURLConnection solrServerConnection = (HttpURLConnection) solrUpdateUrl.openConnection();
+            String solrResponse = HttpPostUtil.callPost(solrServerConnection,
+                    new ByteArrayInputStream(payload.getBytes(StandardCharsets.UTF_8)), "application/json");
+            int solrStatus = solrServerConnection.getResponseCode();
+
+            //Example body: {  "responseHeader":{    "rf":1,    "status":0,    "QTime":1348}}
+            if (solrStatus != 200 || !solrResponse.contains("\"status\":0")) {
+                return RecordIndexResult.solrFailed(recordId, solrStatus, solrResponse);
+            }
+            return RecordIndexResult.success(recordId, solrResponse);
+        } catch (Exception e) {
+            return RecordIndexResult.solrFailed(recordId, RecordIndexResult.NOT_CALLED, e.toString());
+        }
+    }
+
+    /**
+     * Commit the documents posted since the last commit, making them searchable.
+     *
+     * @param solrCommitUrl the solr update handler with {@code commit=true}.
+     * @throws InternalServiceException if solr did not accept the commit.
+     */
+    private static void commitSolr(URL solrCommitUrl) {
+        try {
+            HttpURLConnection solrServerConnection = (HttpURLConnection) solrCommitUrl.openConnection();
+            String solrResponse = HttpPostUtil.callPost(solrServerConnection,
+                    new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8)), "application/json");
+            if (!solrResponse.contains("\"status\":0")) {
+                throw new InternalServiceException(
+                        "Unexpected reply from solr when committing: '" + solrResponse + "'");
+            }
+        } catch (IOException e) {
+            log.error("Could not commit to solr at '{}'", solrCommitUrl, e);
+            throw new InternalServiceException(e);
+        }
+    }
+
+    /**
+     * Build the solr update URL from configuration.
+     *
+     * @param commit whether the request should commit. Documents are posted without a commit; each batch is
+     *               committed with a separate request.
+     * @return the solr update handler URL.
+     */
+    private static URL buildSolrUpdateUrl(boolean commit) {
+        try {
+            URIBuilder uriBuilder = new URIBuilder(ServiceConfig.getSolrUpdateUrl());
+            if (commit) {
+                uriBuilder.setParameter("commit", "true");
+            }
+            return uriBuilder.build().toURL();
+        } catch (MalformedURLException | URISyntaxException e) {
+            log.warn("Update URL for solr could not be constructed. Tried to build URL from '{}'.",
+                    ServiceConfig.getSolrUpdateUrl());
+            throw new InternalServiceException(e);
+        }
     }
 
     /**
      * Update the final {@code SolrIndexResponse} with the content from the single {@code individualSolrResponse}.
      * The updated {@code SolrIndexResponse} is used as the response for the endpoint
-     * {@link dk.kb.datahandler.api.v1.impl.DsDatahandlerApiServiceImpl#indexSolr(String, Long, TypeDto)}. This
+     * {@link dk.kb.datahandler.api.v1.impl.DsDatahandlerApiServiceImpl#indexSolr(String, TypeDto)}. This
      * updated response contains information on the amount of documents that have been indexed in total and not just
      * during the last batch of the stream.
      *

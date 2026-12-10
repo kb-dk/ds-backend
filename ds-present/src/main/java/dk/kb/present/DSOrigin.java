@@ -132,6 +132,7 @@ public class DSOrigin {
 
     /**
      * Retrieve the record with the given id and transform it to the given format before delivery.
+     * A failing SolrJSON transformation is also written to the transformation errors log.
      *
      * @param recordID an ID for a record.
      * @param format the format of the record. See {@link #getViews()} for available formats.
@@ -145,8 +146,17 @@ public class DSOrigin {
         return timing.measure(() -> {
             DsRecordDto record = timing.getChild("retrieve").measure(() ->
                     storage.getDSRecord(recordID));
-            return timing.getChild("transform").measure(() ->
-                    getView(format).apply(record));
+            return timing.getChild("transform").measure(() -> {
+                View view = getView(format);
+                try {
+                    return view.apply(record);
+                } catch (RuntimeException e) {
+                    if (format == FormatDto.SOLRJSON) {
+                        logTransformationError(record, format, e);
+                    }
+                    throw e;
+                }
+            });
         });
     }
 
@@ -278,6 +288,18 @@ public class DSOrigin {
     }
 
     /**
+     * Write a failed transformation to the transformation errors log.
+     *
+     * @param record the record that could not be transformed.
+     * @param format the format it was transformed to.
+     * @param e      the failure.
+     */
+    private static void logTransformationError(DsRecordDto record, FormatDto format, Exception e) {
+        transformationErrorsLog.error("An error occurred when transforming record with ID: '{}' to format '{}'. Error is caused by: '{}'.", record.getId(), format,
+                e.toString());
+    }
+
+    /**
      * Applies the given view to record.
      *
      * @param format which the transformation is transforming to.
@@ -293,8 +315,7 @@ public class DSOrigin {
                 record.data(view.apply(record));
                 return record;
             } catch (Exception e) {
-                transformationErrorsLog.error("An error occurred when transforming record with ID: '{}' to format '{}'. Error is caused by: '{}'.", record.getId(), format,
-                        e.toString());
+                logTransformationError(record, format, e);
                 if (stopOnError) {
                     // Execution stops because stopOnError = true (This can be set)
                     log.error("A transformation error has occurred. Execution of program has stopped as stopOnError=true. See transformations log for further debugging.");

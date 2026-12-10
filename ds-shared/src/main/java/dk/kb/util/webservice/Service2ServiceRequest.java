@@ -58,7 +58,17 @@ public class Service2ServiceRequest {
     **/    
     public static <T> T httpCallWithOAuthToken (URI uri , String httpMethod, T objectClass, Object postJsonDto) throws ServiceException {                 
         //The token (message) will be set if the service method that initiated this call required OAuth token. 
-        String token= getOAuth2Token();
+        return httpCallWithOAuthToken(uri, httpMethod, objectClass, postJsonDto, getOAuth2Token());
+    }
+
+    /**
+     * As {@link #httpCallWithOAuthToken(URI, String, Object, Object)}, with the OAuth token given explicitly.
+     * Use this on a thread other than the request thread, where {@link #getOAuth2Token()} returns null.
+     *
+     * @param token OAuth2 access token. May be null.
+     */
+    public static <T> T httpCallWithOAuthToken(URI uri, String httpMethod, T objectClass, Object postJsonDto,
+                                               String token) throws ServiceException {
         Map<String, String> requestHeaders= new HashMap<String, String>();
             if (postJsonDto != null) { // only set application/json if and DTO is posted as JSON.
                 requestHeaders.put("Content-Type", "application/json");
@@ -198,7 +208,7 @@ public class Service2ServiceRequest {
      */
      private static HttpURLConnection getHttpURLConnection(URI uri, String httpMethod, Map<String, String> requestHeaders, Object postJsonDto) throws IOException {
          //Do not log requestHeader since this would expose a valid OAuth token in the log file.
-         log.debug("Opening streaming connection to '{}' with, method={}, headers={}", uri, httpMethod,requestHeaders);
+         log.debug("Opening connection to '{}' with, method={}, headers={}", uri, httpMethod,requestHeaders);
          HttpURLConnection con = (HttpURLConnection) uri.toURL().openConnection();
          con.setRequestMethod(httpMethod);               
          con.setInstanceFollowRedirects(true);
@@ -245,14 +255,19 @@ public class Service2ServiceRequest {
       * 
       */
      private static ServiceException mapServiceException(int statusCode, String message) {
-         switch (statusCode) {                      
-         case 400:            
-            return new InvalidArgumentServiceException(message);
+         ServiceException exception;
+         switch (statusCode) {
+         case 400:
+             exception = new InvalidArgumentServiceException(message);
+             break;
          case 404:
-             return new NotFoundServiceException(message);
-        default:
-            return new InternalServiceException(message);
-        }         
+             exception = new NotFoundServiceException(message);
+             break;
+         default:
+             exception = new InternalServiceException(message);
+         }
+         exception.setRemoteStatus(statusCode);
+         return exception;
      }
 
     private static String readErrorBody(HttpURLConnection con) {
