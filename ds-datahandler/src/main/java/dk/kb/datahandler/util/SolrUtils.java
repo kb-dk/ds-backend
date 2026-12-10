@@ -19,6 +19,7 @@ import dk.kb.present.util.DsPresentClient;
 import dk.kb.storage.model.v1.DsRecordMinimalDto;
 import dk.kb.storage.util.DsStorageClient;
 import dk.kb.util.webservice.Service2ServiceRequest;
+import dk.kb.util.webservice.TokenHolder;
 import dk.kb.util.webservice.exception.InternalServiceException;
 import dk.kb.util.webservice.exception.ServiceException;
 import org.apache.hc.core5.net.URIBuilder;
@@ -164,7 +165,7 @@ public class SolrUtils {
                     final String recordId = record.getId();
                     tasks.add(Boolean.TRUE.equals(record.getDeleted())
                             ? () -> deleteSingleRecord(solrUpdateUrl, recordId)
-                            : () -> indexSingleRecord(presentClient, accessToken, solrUpdateUrl, recordId));
+                            : TokenHolder.withToken(accessToken, () -> indexSingleRecord(presentClient, solrUpdateUrl, recordId)));
                 }
 
                 List<Future<RecordIndexResult>> futures = invokeAll(executor, tasks);
@@ -245,18 +246,18 @@ public class SolrUtils {
     /**
      * Transform a single record in ds-present and post it to solr. Solr is only called when ds-present
      * answers 200. Failures do not throw; they are reported in the returned {@link RecordIndexResult}.
+     * On a worker thread, run it inside {@link TokenHolder#withToken} to send the OAuth token.
      *
      * @param presentClient client for the remote ds-present.
-     * @param accessToken   OAuth token sent to ds-present. May be null.
      * @param solrUpdateUrl the solr update handler. Must not carry a commit parameter.
      * @param recordId      the record to transform and index.
      * @return the outcome for this record.
      */
     static RecordIndexResult indexSingleRecord(
-            DsPresentClient presentClient, String accessToken, URL solrUpdateUrl, String recordId) {
+            DsPresentClient presentClient, URL solrUpdateUrl, String recordId) {
         String solrDocument;
         try {
-            solrDocument = presentClient.getRecord(recordId, FormatDto.SOLRJSON, accessToken);
+            solrDocument = presentClient.getRecord(recordId, FormatDto.SOLRJSON);
         } catch (ServiceException e) {
             Integer status = e.getRemoteStatus();
             return RecordIndexResult.presentFailed(

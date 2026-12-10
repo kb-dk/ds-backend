@@ -58,17 +58,7 @@ public class Service2ServiceRequest {
     **/    
     public static <T> T httpCallWithOAuthToken (URI uri , String httpMethod, T objectClass, Object postJsonDto) throws ServiceException {                 
         //The token (message) will be set if the service method that initiated this call required OAuth token. 
-        return httpCallWithOAuthToken(uri, httpMethod, objectClass, postJsonDto, getOAuth2Token());
-    }
-
-    /**
-     * As {@link #httpCallWithOAuthToken(URI, String, Object, Object)}, with the OAuth token given explicitly.
-     * Use this on a thread other than the request thread, where {@link #getOAuth2Token()} returns null.
-     *
-     * @param token OAuth2 access token. May be null.
-     */
-    public static <T> T httpCallWithOAuthToken(URI uri, String httpMethod, T objectClass, Object postJsonDto,
-                                               String token) throws ServiceException {
+        String token= getOAuth2Token();
         Map<String, String> requestHeaders= new HashMap<String, String>();
             if (postJsonDto != null) { // only set application/json if and DTO is posted as JSON.
                 requestHeaders.put("Content-Type", "application/json");
@@ -238,12 +228,14 @@ public class Service2ServiceRequest {
       * Will return  the oauth token that has been set by the OAuth Interceptor in webservice call. 
       * Return null if no message what set. This will happen in unittests etc. that has not set it implicit
       * 
+      * Without a CXF message, e.g. on a worker thread, the token from {@link TokenHolder} is returned.
+      * 
       * @return token if any was set  by intercepter. Else return null.
       */
      public static String getOAuth2Token() {
          Message m = JAXRSUtils.getCurrentMessage();
          if (m==null) { //Happens in unittest etc, since no interceptor was activated on webservice call.
-             return null;             
+             return TokenHolder.get();
          }
          
          return (String) m.get(OAuthConstants.ACCESS_TOKEN_STRING); 
