@@ -1,5 +1,5 @@
 #!/bin/sh
-# Sets up Graylog for the local stack, creating only what does not exist yet:
+# Sets up a Graylog server for ds-backend's logs, creating only what does not exist yet:
 #   - an OpenTelemetry (gRPC) input on port 4317 (plaintext, no TLS)
 #   - one stream, STREAM_TITLE, shared by all the services: a stream rule per service matches
 #     its OpenTelemetry service.name (any rule matches), so each service keeps its own name
@@ -8,26 +8,41 @@
 #     Unlike inputs and streams, rules and the pipeline are updated on every run,
 #     so changes to the rule files take effect.
 #
-# Usage: init-graylog.sh service [service ...]
-#   Each argument is a service name (its OpenTelemetry service.name) whose logs go to the stream,
-#   e.g. init-graylog.sh bff ds-storage. At least one service is required: without arguments,
+# Usage: init-graylog.sh [-h | --help] [--url URL] [--user USER[:PASSWORD]] service [service ...]
+#   -h, --help   Print the usage and exit.
+#   --url URL    Graylog's base URL, e.g. https://graylog.example.org (default: the GRAYLOG_URL
+#                environment variable, else http://graylog:9000, the Graylog in docker-graylog.yml)
+#   --user USER[:PASSWORD]
+#                The Graylog API user (default: the GRAYLOG_AUTH environment variable, user:password,
+#                else admin:admin). Without :PASSWORD the script asks for the password, which keeps
+#                it out of the shell history and the process list.
+#   Each service is a service name (its OpenTelemetry service.name) whose logs go to the stream,
+#   e.g. init-graylog.sh bff ds-storage. At least one service is required: without services,
 #   the input is still created, but the script then exits with code 2.
 #
 # Run once per `docker compose up` by the graylog-init service in docker-graylog.yml, which
-# passes the service names in its command.
+# passes the service names in its command. It also runs from a terminal (it needs curl and jq),
+# e.g. for the Graylog in docker, from the repository root:
+#   conf/graylog/init-graylog.sh --url http://localhost:9000 bff
+# or for a remote Graylog:
+#   conf/graylog/init-graylog.sh --url https://graylog.example.org --user admin bff
 # Inputs and streams are stored in MongoDB, so they are only created on the first run. A service
 # added to the list gets its stream rule on the next run; a removed service keeps its rule.
 set -o errexit -o nounset
 
+# Can be overridden with --url
 GRAYLOG_URL="${GRAYLOG_URL:-http://graylog:9000}"
+# Can be overridden with --user
 GRAYLOG_AUTH="${GRAYLOG_AUTH:-admin:admin}"
 # Title of the stream that holds the logs of all the services
 STREAM_TITLE="${STREAM_TITLE:-ds-backend}"
 OTEL_INPUT_TYPE="org.graylog.inputs.otel.OTelGrpcInput"
 # Field the OpenTelemetry input stores the resource attribute service.name in
 SERVICE_NAME_FIELD="otel_resource_attributes_service_name"
-# Directory with pipeline rules (*.rule files in Graylog's rule language)
-GRAYLOG_RULES_DIR="${GRAYLOG_RULES_DIR:-/rules}"
+# Directory with pipeline rules (*.rule files in Graylog's rule language). Default: rules/ next to
+# this script, which is conf/graylog/rules in the repository and /rules in the graylog-init container.
+SCRIPT_DIR="$(cd "$(dirname "${0}")" && pwd)"
+GRAYLOG_RULES_DIR="${GRAYLOG_RULES_DIR:-${SCRIPT_DIR%/}/rules}"
 PIPELINE_TITLE="OpenTelemetry"
 # Template of the pipeline's source, with the placeholders @TITLE@ and @RULES@
 PIPELINE_TEMPLATE="${GRAYLOG_RULES_DIR}/pipeline.template"
@@ -36,6 +51,15 @@ PIPELINE_TEMPLATE="${GRAYLOG_RULES_DIR}/pipeline.template"
 NL='
 '
 
+usage() {
+  echo "Usage: ${0} [-h | --help] [--url URL] [--user USER[:PASSWORD]] service [service ...]"
+  echo "  -h, --help    Print this usage and exit"
+  echo "  --url URL     Graylog's base URL (default: \$GRAYLOG_URL, else http://graylog:9000)"
+  echo "  --user USER[:PASSWORD]"
+  echo "                Graylog API user (default: \$GRAYLOG_AUTH, else admin:admin);"
+  echo "                without :PASSWORD the password is asked for"
+}
+
 api() {
   curl --silent --show-error --user "${GRAYLOG_AUTH}" --header 'Accept: application/json' --header 'X-Requested-By: graylog-init' "${@}"
 }
@@ -43,7 +67,17 @@ api() {
 wait_for_api() {
   echo "Waiting for the Graylog API at ${GRAYLOG_URL} ..."
   i=0
-  until api --output /dev/null --fail "${GRAYLOG_URL}/api/system/inputs" 2>/dev/null; do
+  while :; do
+    # The HTTP status, or 000 if Graylog cannot be reached (yet)
+    status="$(api --output /dev/null --write-out '%{http_code}' "${GRAYLOG_URL}/api/system/inputs" 2>/dev/null || true)"
+    case "${status}" in
+      2??) break ;;
+      # A wrong user or password does not get better by waiting
+      401 | 403)
+        echo "ERROR: The Graylog API at ${GRAYLOG_URL} refused the user '${GRAYLOG_AUTH%%:*}' (HTTP ${status})." >&2
+        exit 1
+        ;;
+    esac
     i=$((i + 1))
     if [ "${i}" -ge 120 ]; then
       echo "Graylog API not ready after 10 minutes, giving up." >&2
@@ -114,9 +148,22 @@ create_stream() {
     "index_set_id": "'"${index_set_id}"'"
   }'
   # --fail-with-body: fail on HTTP errors but keep Graylog's error response for the message below.
-  if ! stream_new="$(api --fail-with-body --request POST --header 'Content-Type: application/json' "${GRAYLOG_URL}/api/streams" --data "${stream_data}")"; then
-    echo "ERROR: Creating stream '${stream_title}' failed: ${stream_new}" >&2
-    exit 1
+  if ! stream_new="$(api --fail-with-body --request POST --header 'Content-Type: application/json' "${GRAYLOG_URL}/api/streams" --data "${stream_data}" 2>/dev/null)"; then
+    # Newer Graylog versions want the stream wrapped in a CreateEntityRequest, {"entity": {...}},
+    # and reject the plain stream (6.3 rejects the wrapped one), so retry wrapped only when asked to.
+    case "${stream_new}" in
+      *CreateEntityRequest*)
+        stream_data='{ "entity": '"${stream_data}"' }'
+        if ! stream_new="$(api --fail-with-body --request POST --header 'Content-Type: application/json' "${GRAYLOG_URL}/api/streams" --data "${stream_data}")"; then
+          echo "ERROR: Creating stream '${stream_title}' failed: ${stream_new}" >&2
+          exit 1
+        fi
+        ;;
+      *)
+        echo "ERROR: Creating stream '${stream_title}' failed: ${stream_new}" >&2
+        exit 1
+        ;;
+    esac
   fi
   stream_id="$(printf '%s' "${stream_new}" | jq --raw-output '.stream_id // empty')"
   if [ -z "${stream_id}" ]; then
@@ -237,6 +284,71 @@ connect_pipeline_to_stream() {
     exit 1
   fi
 }
+
+# Options come before the service names; the loop stops at the first argument that is not one.
+while [ "${#}" -gt 0 ]; do
+  case "${1}" in
+    --url | --user)
+      if [ "${#}" -lt 2 ]; then
+        echo "ERROR: ${1} needs a value." >&2
+        usage >&2
+        exit 2
+      fi
+      case "${1}" in
+        --url) GRAYLOG_URL="${2}" ;;
+        --user) GRAYLOG_AUTH="${2}" ;;
+      esac
+      shift 2
+      ;;
+    --url=*)
+      GRAYLOG_URL="${1#--url=}"
+      shift
+      ;;
+    --user=*)
+      GRAYLOG_AUTH="${1#--user=}"
+      shift
+      ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    --)
+      shift
+      break
+      ;;
+    -*)
+      echo "ERROR: Unknown option ${1}." >&2
+      usage >&2
+      exit 2
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+
+# Without a trailing slash, so "${GRAYLOG_URL}/api/..." has no double slash
+GRAYLOG_URL="${GRAYLOG_URL%/}"
+
+# A user without ":password": ask for the password once (curl would ask on every API call).
+case "${GRAYLOG_AUTH}" in
+  *:*) ;;
+  *)
+    if [ ! -t 0 ]; then
+      echo "ERROR: No password for the Graylog user '${GRAYLOG_AUTH}', and no terminal to ask for it." >&2
+      exit 2
+    fi
+    printf 'Password for the Graylog user %s at %s: ' "${GRAYLOG_AUTH}" "${GRAYLOG_URL}" >&2
+    stty -echo
+    # Turn echo back on also if the script is interrupted while the password is typed
+    trap 'stty echo' EXIT INT TERM
+    read -r graylog_password
+    stty echo
+    trap - EXIT INT TERM
+    printf '\n' >&2
+    GRAYLOG_AUTH="${GRAYLOG_AUTH}:${graylog_password}"
+    ;;
+esac
 
 wait_for_api
 create_otel_input
