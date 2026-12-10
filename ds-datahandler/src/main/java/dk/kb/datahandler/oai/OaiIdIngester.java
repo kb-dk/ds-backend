@@ -38,7 +38,13 @@ public class OaiIdIngester implements AutoCloseable {
     private final LongAdder getRecordCalls = new LongAdder();
 
     /**
+     * Create an ingester and its fetch threads.
+     *
+     * @param oaiClient the client for OAI GetRecord.
+     * @param filter    the target's filter, which stores the records in ds-storage.
+     * @param parallel  the number of GetRecord calls at a time.
      * @param maxFailed the number of records whose GetRecord may fail before the ingest fails. 0 fails on the first.
+     * @throws IllegalArgumentException if {@code maxFailed} is negative or {@code parallel} is less than 1.
      */
     public OaiIdIngester(OaiHarvestClient oaiClient, OaiResponseFilter filter, int parallel, int maxFailed) {
         if (maxFailed < 0) {
@@ -89,6 +95,13 @@ public class OaiIdIngester implements AutoCloseable {
         }
     }
 
+    /**
+     * Record a failed GetRecord and skip the record.
+     *
+     * @param identifier the OAI identifier of the record.
+     * @param cause      why GetRecord failed.
+     * @throws InternalServiceException if more than {@code maxFailed} records have now failed.
+     */
     private void skipFailed(String identifier, Throwable cause) {
         failed.add(identifier);
         if (failed.size() > maxFailed) {
@@ -98,6 +111,13 @@ public class OaiIdIngester implements AutoCloseable {
         log.warn("OAI GetRecord of '{}' failed, skipping it ({} failed so far)", identifier, failed.size(), cause);
     }
 
+    /**
+     * GetRecord, counted in {@link #getGetRecordCalls()}. Runs on a fetch thread.
+     *
+     * @param identifier the OAI identifier of the record.
+     * @return the record, or null if the OAI server does not know it.
+     * @throws IOException if the request fails.
+     */
     private OaiRecord countedGetRecord(String identifier) throws IOException {
         try {
             return oaiClient.getRecord(identifier);
@@ -106,7 +126,13 @@ public class OaiIdIngester implements AutoCloseable {
         }
     }
 
-    // The target's filtering is in addToStorage(OaiResponse), so each record is wrapped in a response
+    /**
+     * Store one record through the target's filter. The filtering is in {@code addToStorage(OaiResponse)}, so the
+     * record is wrapped in a response.
+     *
+     * @param record the record to store.
+     * @throws ServiceException if ds-storage rejects the record.
+     */
     private void store(OaiRecord record) throws ServiceException {
         OaiResponse response = new OaiResponse();
         response.setRecords(new ArrayList<>(List.of(record)));
@@ -114,6 +140,8 @@ public class OaiIdIngester implements AutoCloseable {
     }
 
     /**
+     * Number of records handled by the filter.
+     *
      * @return the number of records processed by the filter, including records it filtered out.
      */
     public int getProcessed() {
@@ -121,6 +149,8 @@ public class OaiIdIngester implements AutoCloseable {
     }
 
     /**
+     * Number of records not found.
+     *
      * @return the number of identifiers the OAI server did not know.
      */
     public int getNotFound() {
@@ -128,6 +158,8 @@ public class OaiIdIngester implements AutoCloseable {
     }
 
     /**
+     * The skipped records, so they can be ingested again.
+     *
      * @return the identifiers whose GetRecord failed and that were skipped, in the order they were handled.
      */
     public List<String> getFailed() {
@@ -135,6 +167,8 @@ public class OaiIdIngester implements AutoCloseable {
     }
 
     /**
+     * Number of GetRecord calls.
+     *
      * @return the number of GetRecord calls, including the ones that failed or found nothing.
      */
     public long getGetRecordCalls() {
@@ -142,12 +176,17 @@ public class OaiIdIngester implements AutoCloseable {
     }
 
     /**
+     * Number of ds-storage calls.
+     *
      * @return the number of calls to ds-storage made by the filter.
      */
     public int getStorageCalls() {
         return filter.getStorageCalls();
     }
 
+    /**
+     * Stop the fetch threads, interrupting GetRecord calls in progress.
+     */
     @Override
     public void close() {
         executor.shutdownNow();

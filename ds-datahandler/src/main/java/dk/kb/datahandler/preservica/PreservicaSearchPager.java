@@ -23,6 +23,13 @@ public class PreservicaSearchPager {
      */
     @FunctionalInterface
     public interface Search {
+        /**
+         * Search for the first hits from {@code from}.
+         *
+         * @param from inclusive lower bound for {@code xip.updated}, or null for no lower bound.
+         * @param max  the maximum number of hits to return.
+         * @return the hits, sorted ascending on {@code xip.updated}, and the total number of matching objects.
+         */
         PreservicaApiClient.SearchResult search(OffsetDateTime from, int max);
     }
 
@@ -37,7 +44,13 @@ public class PreservicaSearchPager {
     private long totalHits = -1;
 
     /**
-     * @param from inclusive {@code xip.updated} to start from, or null to start from the beginning.
+     * Create a pager. No search is made until the first {@link #next()}.
+     *
+     * @param search   the search to page through.
+     * @param pageSize the number of hits per search. Must be larger than the number of objects that share one
+     *                 {@code xip.updated}.
+     * @param from     inclusive {@code xip.updated} to start from, or null to start from the beginning.
+     * @throws IllegalArgumentException if {@code pageSize} is less than 2.
      */
     public PreservicaSearchPager(Search search, int pageSize, OffsetDateTime from) {
         if (pageSize < 2) {
@@ -49,7 +62,11 @@ public class PreservicaSearchPager {
     }
 
     /**
+     * Search the next page. It starts with the hits at the previous page's last {@code xip.updated}, so those are
+     * returned again.
+     *
      * @return the next hits in {@code xip.updated} order. Empty when all hits have been returned.
+     * @throws IllegalStateException if a full page has a single {@code xip.updated}, which paging cannot step past.
      */
     public List<Hit> next() {
         if (done) {
@@ -79,21 +96,31 @@ public class PreservicaSearchPager {
     }
 
     /**
-     * @return the number of hits reported by the first search, an estimate of the run's size: objects that change
-     *         during the run are returned again. -1 before the first call to {@link #next()}.
+     * The expected size of the run.
+     *
+     * @return the number of hits reported by the first search. Objects that change during the run are returned
+     *         again, so it is an estimate. -1 before the first call to {@link #next()}.
      */
     public long getTotalHits() {
         return totalHits;
     }
 
     /**
+     * Number of boundary hits returned again.
+     *
      * @return the number of hits returned more than once, so returned hits minus duplicates is the number of objects.
      */
     public long getDuplicates() {
         return duplicates;
     }
 
-    // isEqual compares the instant; equals would also compare the offset
+    /**
+     * Count the hits at a given {@code xip.updated}. Uses isEqual, as equals would also compare the offset.
+     *
+     * @param hits    the hits to count in.
+     * @param updated the {@code xip.updated} to count, or null.
+     * @return the number of hits at {@code updated}; 0 for null.
+     */
     private static int countUpdatedAt(List<Hit> hits, OffsetDateTime updated) {
         if (updated == null) {
             return 0;

@@ -28,27 +28,44 @@ import java.util.List;
 public record FullIngestProgress(OffsetDateTime updated, OffsetDateTime runStart) {
 
     /**
+     * Load the stored progress of the target.
+     *
+     * @param oaiTarget the OAI target.
      * @return the progress of an unfinished full search ingest of the target, or null if none is in progress.
+     * @throws InternalServiceException if the progress file cannot be read or parsed.
      */
     public static synchronized FullIngestProgress load(OaiTargetDto oaiTarget) {
         return read(fileName(oaiTarget));
     }
 
     /**
-     * Stores how far a full search ingest of the target has come.
+     * Store how far a full search ingest of the target has come, replacing any stored progress.
+     *
+     * @param oaiTarget the OAI target.
+     * @param progress  the progress to store.
+     * @throws InternalServiceException if the progress file cannot be written.
      */
     public static synchronized void save(OaiTargetDto oaiTarget, FullIngestProgress progress) {
         write(fileName(oaiTarget), progress);
     }
 
     /**
-     * Removes the progress of the target, so the next full search ingest starts from the start.
+     * Remove the stored progress of the target, so the next full search ingest starts from the start.
+     *
+     * @param oaiTarget the OAI target.
+     * @throws InternalServiceException if the progress file cannot be deleted.
      */
     public static synchronized void delete(OaiTargetDto oaiTarget) {
         deleteFile(fileName(oaiTarget));
     }
 
-    // Line 1 is updated, line 2 runStart
+    /**
+     * Read progress from a file: line 1 is {@code updated}, line 2 {@code runStart}.
+     *
+     * @param fileName the progress file.
+     * @return the progress, or null if the file does not exist.
+     * @throws InternalServiceException if the file cannot be read or parsed.
+     */
     static FullIngestProgress read(String fileName) {
         Path path = Paths.get(fileName);
         if (!Files.exists(path)) {
@@ -63,7 +80,14 @@ public record FullIngestProgress(OffsetDateTime updated, OffsetDateTime runStart
         }
     }
 
-    // Written to a temporary file and moved in place, so a run killed while writing never leaves a partial file.
+    /**
+     * Write progress to a file. It is written to a temporary file and moved in place, so a run killed while writing
+     * never leaves a partial file.
+     *
+     * @param fileName the progress file.
+     * @param progress the progress to write.
+     * @throws InternalServiceException if the file cannot be written.
+     */
     // ISO_INSTANT always writes the seconds, where OffsetDateTime.toString() drops them when they are zero
     static void write(String fileName, FullIngestProgress progress) {
         Path tmp = Paths.get(fileName + ".tmp");
@@ -77,6 +101,12 @@ public record FullIngestProgress(OffsetDateTime updated, OffsetDateTime runStart
         }
     }
 
+    /**
+     * Delete a progress file, if it exists.
+     *
+     * @param fileName the progress file.
+     * @throws InternalServiceException if the file exists but cannot be deleted.
+     */
     static void deleteFile(String fileName) {
         try {
             Files.deleteIfExists(Paths.get(fileName));
@@ -85,6 +115,12 @@ public record FullIngestProgress(OffsetDateTime updated, OffsetDateTime runStart
         }
     }
 
+    /**
+     * The progress file of a target.
+     *
+     * @param oaiTarget the OAI target.
+     * @return {@code <timestamp folder>/<target name>.fullingest.txt}.
+     */
     private static String fileName(OaiTargetDto oaiTarget) {
         return ServiceConfig.getOaiTimestampFolder() + "/" + oaiTarget.getName() + ".fullingest.txt";
     }

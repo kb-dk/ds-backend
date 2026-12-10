@@ -283,15 +283,19 @@ public class DsDatahandlerFacade {
     /**
      * Full ingest of an OAI target where the records are listed with the Preservica Content API search, in
      * {@code xip.updated} order, and fetched with OAI GetRecord. Each search page is ingested completely before the
-     * next is searched. The last {@code xip.updated} of each ingested page is stored as the target's full ingest
-     * progress. A successful run sets the OAI datestamp to the last ingested {@code xip.updated}, so the delta import
-     * continues from there, and removes the progress.
+     * next is searched, and its last {@code xip.updated} is stored as the target's full ingest progress.
+     * <p>
+     * A successful run removes the progress and sets the OAI datestamp to one hour before the run started, or keeps
+     * an earlier one. The search does not see deletions, so the delta import delivers them from there.
      * <p>
      * This discards any stored progress and starts from the start. Use {@link #preservicaIngestResume} to continue
      * from it.
      *
-     * @param oaiTargetName The name of the OAI target in the configuration. It must have a preservicaSearch block.
-     * @return Number of records processed by the filter.
+     * @param oaiTargetName the name of the OAI target in the configuration. It must have a preservicaSearch block.
+     * @return the number of records processed by the filter.
+     * @throws InvalidArgumentServiceException if the target is unknown or has no preservicaSearch block, or a run of
+     *                                         the target is already going.
+     * @throws InternalServiceException        if the run fails. The progress is kept for a resume.
      */
     public static Integer preservicaIngestFull(String oaiTargetName) {
         return preservicaIngest(oaiTargetName, false);
@@ -301,13 +305,26 @@ public class DsDatahandlerFacade {
      * Continue an unfinished {@link #preservicaIngestFull} from the stored progress, or start from the start if there
      * is none.
      *
-     * @param oaiTargetName The name of the OAI target in the configuration. It must have a preservicaSearch block.
-     * @return Number of records processed by the filter.
+     * @param oaiTargetName the name of the OAI target in the configuration. It must have a preservicaSearch block.
+     * @return the number of records processed by the filter.
+     * @throws InvalidArgumentServiceException if the target is unknown or has no preservicaSearch block, or a run of
+     *                                         the target is already going.
+     * @throws InternalServiceException        if the run fails. The progress is kept for a resume.
      */
     public static Integer preservicaIngestResume(String oaiTargetName) {
         return preservicaIngest(oaiTargetName, true);
     }
 
+    /**
+     * Run a Preservica search ingest as a job. See {@link #preservicaIngestFull}.
+     *
+     * @param oaiTargetName the name of the OAI target in the configuration.
+     * @param resume        true to continue from the stored progress, false to discard it and start from the start.
+     * @return the number of records processed by the filter.
+     * @throws InvalidArgumentServiceException if the target is unknown or has no preservicaSearch block, or a run of
+     *                                         the target is already going.
+     * @throws InternalServiceException        if the run fails.
+     */
     private static Integer preservicaIngest(String oaiTargetName, boolean resume) {
         String user = DsDatahandlerApiServiceImpl.getCurrentUsername();
         OaiTargetDto oaiTargetDto = ServiceConfig.getOaiTargets().get(oaiTargetName);
@@ -399,7 +416,13 @@ public class DsDatahandlerFacade {
         }
     }
 
-    // Listed in the job message so they can be ingested again: the delta import only fetches them if they change
+    /**
+     * The skipped identifiers for the job message, so they can be ingested again: the delta import only fetches them
+     * if they change.
+     *
+     * @param ingester the ingester of the run.
+     * @return {@code ". Failed identifiers: id1,id2,..."}, or empty if none failed.
+     */
     private static String failedIdentifiers(OaiIdIngester ingester) {
         return ingester.getFailed().isEmpty() ? "" : ". Failed identifiers: " + String.join(",", ingester.getFailed());
     }
@@ -748,6 +771,15 @@ public class DsDatahandlerFacade {
                 sessionDurationSeconds, sessionRefreshThreshold, conversionQueueThreshold, conversionQueueDelaySeconds);
     }
 
+    /**
+     * Create the filter configured for an OAI target.
+     *
+     * @param oaiTargetDto the OAI target.
+     * @param dsAPI        the ds-storage client the filter stores records with.
+     * @return the filter.
+     * @throws IllegalStateException         if the target has no filter.
+     * @throws UnsupportedOperationException if the filter is unknown.
+     */
     private static OaiResponseFilter createOaiFilter(OaiTargetDto oaiTargetDto, DsStorageClient dsAPI) {
         String origin = oaiTargetDto.getDatasource();
         if (oaiTargetDto.getFilter() == null) {

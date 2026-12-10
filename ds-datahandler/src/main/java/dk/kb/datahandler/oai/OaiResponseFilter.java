@@ -136,6 +136,8 @@ public class OaiResponseFilter {
     }
 
     /**
+     * Number of ds-storage calls made by this filter.
+     *
      * @return the number of calls to ds-storage that stored or marked a record for deletion.
      */
     public int getStorageCalls() {

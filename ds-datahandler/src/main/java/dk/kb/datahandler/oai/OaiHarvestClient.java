@@ -55,6 +55,15 @@ public class OaiHarvestClient {
         this.from=from;
     }
 
+    /**
+     * Fetch the next ListRecords page, continuing from the last resumption token.
+     *
+     * @return the records of the page. Empty when the harvest is complete, or marked as error if the OAI server
+     *         returned an error.
+     * @throws IOException              if the request fails.
+     * @throws InternalServiceException if the response is not valid XML, the retries run out, or the thread is
+     *                                  interrupted.
+     */
     public OaiResponse next() throws IOException {
         OaiResponse oaiResponse = new OaiResponse();
 
@@ -135,6 +144,12 @@ public class OaiHarvestClient {
         return uri;
     }
 
+    /**
+     * Get the records from a ListRecords response.
+     *
+     * @param document the parsed ListRecords response.
+     * @return the records, in document order.
+     */
     public ArrayList<OaiRecord> extractRecordsFromXml( Document document ) {
         return extractRecordsFromXml(document, "ListRecords");
     }
@@ -142,8 +157,11 @@ public class OaiHarvestClient {
     /**
      * Fetch a single record with GetRecord. Holds no harvest state, so it can be called from several threads at once.
      *
-     * @param identifier OAI identifier, for Preservica {@code oai:io:<uuid>}
-     * @return the record, or null if the OAI server does not know the identifier
+     * @param identifier OAI identifier, for Preservica {@code oai:io:<uuid>}.
+     * @return the record, or null if the OAI server does not know the identifier.
+     * @throws IOException              if the request fails.
+     * @throws InternalServiceException if the response is not valid XML or holds another OAI error, the retries run
+     *                                  out, or the thread is interrupted.
      */
     public OaiRecord getRecord(String identifier) throws IOException {
         String uri = oaiTarget.getUrl() + "?verb=GetRecord&metadataPrefix=" + oaiTarget.getMetadataprefix() +
@@ -156,6 +174,14 @@ public class OaiHarvestClient {
         }
     }
 
+    /**
+     * Parse a GetRecord response.
+     *
+     * @param xmlResponse the GetRecord response.
+     * @param uri         the request URI, for error messages.
+     * @return the record, or null if the response is the OAI error {@code idDoesNotExist}.
+     * @throws InternalServiceException if the response is not valid XML or holds another OAI error.
+     */
     public OaiRecord parseGetRecord(String xmlResponse, String uri) {
         Document document = sanitizeXml(xmlResponse, uri);
         String errorCode = getErrorCode(document);
@@ -169,6 +195,13 @@ public class OaiHarvestClient {
         return extractRecordsFromXml(document, "GetRecord").get(0);
     }
 
+    /**
+     * Get the records below the element of an OAI verb.
+     *
+     * @param document the parsed OAI response.
+     * @param verb     the response element holding the records: {@code ListRecords} or {@code GetRecord}.
+     * @return the records, in document order.
+     */
     private ArrayList<OaiRecord> extractRecordsFromXml(Document document, String verb) {
         NodeList nList = document.getElementsByTagName(verb); //This is the OAI tag, not part of preservica data.
         Element recordsElement = (Element) nList.item(0); //always one.
@@ -218,6 +251,12 @@ public class OaiHarvestClient {
        return null;        
     }
 
+    /**
+     * Get the code of the first OAI error in a response.
+     *
+     * @param document the parsed OAI response.
+     * @return the error code, e.g. {@code idDoesNotExist}, or null if the response has no error.
+     */
     private String getErrorCode(Document document) {
         NodeList errors = document.getElementsByTagName("error");
         return errors.getLength() == 0 ? null : ((Element) errors.item(0)).getAttribute("code");
@@ -252,8 +291,16 @@ public class OaiHarvestClient {
     }
 
     /**
-     * Call server and get response and set basic authentication in every single call.
-     * Preservica 7 wants basic authentication in every single call.
+     * GET with basic authentication, which Preservica 7 wants in every call. A non-200 response, an I/O error or a
+     * timeout is retried {@code oaiSettings.retryTimes} times, {@code oaiSettings.retrySeconds} apart.
+     *
+     * @param uri      the full request URI.
+     * @param user     the user for basic authentication.
+     * @param password the password for basic authentication.
+     * @return the response body.
+     * @throws IOException              if the request fails.
+     * @throws InterruptedException     if the thread is interrupted; it is not retried.
+     * @throws InternalServiceException if the retries run out.
      */
     protected static String getHttpResponse(String uri, String user, String password) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder()                          

@@ -122,13 +122,27 @@ public class HarvestTimeUtil {
      * moved forward past them. The datestamp is also kept at least {@code margin} before the run start, so objects the
      * search index had not caught up with when the run started are fetched by the delta import.
      *
+     * @param oaiTarget the OAI target.
+     * @param runStart  when the run started; for a resumed run, when the first run started.
+     * @param margin    how far before {@code runStart} the datestamp must be at least.
      * @return the datestamp the target now has.
+     * @throws InternalServiceException if the existing datestamp cannot be read, or the new one cannot be written.
      */
     public static synchronized String lowerDatestampAfterFullIngest(OaiTargetDto oaiTarget, OffsetDateTime runStart,
                                                                      Duration margin) {
         return lowerDatestampInFile(getFileNameFromOaiTarget(oaiTarget), runStart, margin);
     }
 
+    /**
+     * Set the datestamp in a datestamp file to {@code runStart - margin}, or keep the existing one if it is earlier.
+     * See {@link #lowerDatestampAfterFullIngest}.
+     *
+     * @param oaiTargetNameFile the datestamp file; it need not exist.
+     * @param runStart          when the run started.
+     * @param margin            how far before {@code runStart} the datestamp must be at least.
+     * @return the datestamp the file now holds, truncated to seconds.
+     * @throws InternalServiceException if the existing datestamp cannot be read, or the new one cannot be written.
+     */
     protected static String lowerDatestampInFile(String oaiTargetNameFile, OffsetDateTime runStart, Duration margin) {
         OffsetDateTime datestamp = runStart.minus(margin).truncatedTo(ChronoUnit.SECONDS);
         if (Files.exists(Paths.get(oaiTargetNameFile))) {

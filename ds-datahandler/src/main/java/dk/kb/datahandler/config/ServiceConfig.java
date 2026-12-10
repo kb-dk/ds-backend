@@ -370,9 +370,13 @@ public class ServiceConfig {
     }
 
     /**
+     * Load the Preservica search configuration of an OAI target. The block is optional; it is there if it has
+     * {@code apiUrl}.
+     *
      * @param prefix the {@code preservicaSearch.} block of an OAI target,
      *               e.g. {@code "oaiTargets[0].preservicaSearch."}.
      * @return the Preservica search configuration, or null if the target has none.
+     * @throws java.util.NoSuchElementException if the block has {@code apiUrl} but no {@code query}.
      */
     private static PreservicaSearchDto loadPreservicaSearch(String prefix) {
         Optional<String> apiUrl = serviceConfig.getOptionalValue(prefix + "apiUrl", String.class);
