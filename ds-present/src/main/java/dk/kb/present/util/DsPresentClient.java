@@ -6,12 +6,9 @@ import org.slf4j.LoggerFactory;
 
 import dk.kb.present.model.v1.FormatDto;
 import dk.kb.present.model.v1.OriginDto;
-import dk.kb.storage.model.v1.DsRecordDto;
 import dk.kb.util.webservice.Service2ServiceRequest;
 import dk.kb.util.webservice.exception.InternalServiceException;
 import dk.kb.util.webservice.exception.ServiceException;
-import dk.kb.util.webservice.stream.ContinuationInputStream;
-import dk.kb.util.webservice.stream.ContinuationStream;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -105,103 +102,6 @@ public class DsPresentClient {
             log.error("Invalid url:"+e.getMessage());
             throw new InternalServiceException(CLIENT_URL_EXCEPTION);               
          }          
-    }
-
-    /**
-     * Call the remote ds-present {@link #getRecords} and return the response unchanged as a wrapped
-     * bytestream. The concrete representation of the content is controlled by {@code format}.
-     * Important: Ensure that the returned stream is closed to avoid resource leaks.
-     *
-     * @param origin     the origin for the records.
-     * @param mTime      exclusive start time for records to deliver:
-     *                   Epoch time in microseconds (milliseconds times 1000).
-     * @param maxRecords the maximum number of records to deliver. -1 means no limit.
-     * @param format     the format for the records. Valid formats are {@code }
-     * @return a raw bytestream with the response from the remote ds-present.
-     * @throws IOException if the connection to the remote ds-present failed.
-     */
-    public ContinuationInputStream<Long> getRecordsJSON(String origin, Long mTime, Long maxRecords, FormatDto format)
-            throws IOException {
-        URI uri;
-        try {
-            uri = new URIBuilder(serviceURI)
-                    .appendPath("records")                                        
-                    .addParameter("origin", origin)
-                    .addParameter("mTime", Long.toString(mTime == null ? 0L : mTime))
-                    .addParameter("maxRecords", Long.toString(maxRecords == null ? 10 : maxRecords))
-                    .addParameter("format", format.getValue().toUpperCase(Locale.ROOT))
-                    .build();
-        } catch (URISyntaxException e) {
-            String message = String.format(Locale.ROOT,
-                    "getRecordsJSON(origin='%s', mTime=%d, maxRecords=%d, format='%s'): " +
-                            "Unable to construct URI",
-                    origin, mTime, maxRecords, format);
-            log.warn(message, e);
-            throw new InternalServiceException(message);
-        }
-
-        log.debug("Opening streaming connection to '{}'", uri);
-        return ContinuationInputStream.from(uri, Long::valueOf);
-    }
-
-    /**
-     * Call the remote ds-present {@link #getRecordsRaw} and return the JSON serialised
-     * {@link dk.kb.storage.model.v1.DsRecordDto}s unchanged as a wrapped bytestream.
-     * The concrete JSON representation is controlled by {@code asJsonLines}.
-     * Important: Ensure that the returned stream is closed to avoid resource leaks.
-     *
-     * @param origin      the origin for the records.
-     * @param mTime       exclusive start time for records to deliver:
-     *                    Epoch time in microseconds (milliseconds times 1000).
-     * @param maxRecords  the maximum number of records to deliver. -1 means no limit.
-     * @param asJsonLines if true, the {@link dk.kb.storage.model.v1.DsRecordDto} JSON entries are represented in
-     *                    JSON-Lines format (one record/line, inly linebreak as divider). If false, the entries
-     *                    are represented in a single JSON array.
-     * @return a raw bytestream with the JSON or JSON_Lines response from the remote ds-present.
-     * @throws IOException if the connection to the remote ds-present failed.
-     */
-    public ContinuationInputStream<Long> getRecordsRawJSON(
-            String origin, Long mTime, Long maxRecords, Boolean asJsonLines) throws IOException {
-        URI uri;
-        try {
-            uri = new URIBuilder(serviceURI + "recordsraw")
-                    // .setPath overrides all paths given in the serviceURI. Should be changed using pathSegments in the future
-                    //.setPath("recordsraw")
-                    .addParameter("origin", origin)
-                    .addParameter("mTime", Long.toString(mTime == null ? 0L : mTime))
-                    .addParameter("maxRecords", Long.toString(maxRecords == null ? 10 : maxRecords))
-                    .addParameter("asJsonLines", Boolean.toString(asJsonLines != null && asJsonLines))
-                    .build();
-        } catch (URISyntaxException e) {
-            String message = String.format(Locale.ROOT,
-                    "getRecordsRawJSON(origin='%s', mTime=%d, maxRecords=%d, asJsonLines=%b): " +
-                            "Unable to construct URI",
-                    origin, mTime, maxRecords, asJsonLines != null && asJsonLines);
-            log.warn(message, e);
-            throw new InternalServiceException(message);
-        }
-
-        log.debug("Opening streaming connection to '{}'", uri);
-        return ContinuationInputStream.from(uri, Long::valueOf);
-    }
-
-    /**
-     * Call the remote ds-storage {@link #getRecordsRaw} and return the response in the form of a Stream of records.
-     * The stream is unbounded by memory and gives access to the highest modification time (microseconds since
-     * Epoch 1970) for any record that will be delivered by the stream {@link ContinuationStream#getContinuationToken}.
-     * Important: Ensure that the returned stream is closed to avoid resource leaks.
-     *
-     * @param origin      the origin for the records.
-     * @param mTime       exclusive start time for records to deliver:
-     *                    Epoch time in microseconds (milliseconds times 1000).
-     * @param maxRecords  the maximum number of records to deliver. -1 means no limit.
-     * @return a stream of records from the remote ds-storage.
-     * @throws IOException if the connection to the remote ds-storage failed.
-     */
-    public ContinuationStream<DsRecordDto, Long> getRecordsRawStream(
-            String origin, Long mTime, Long maxRecords) throws IOException {
-        return getRecordsRawJSON(origin, mTime, maxRecords, false)
-                .stream(DsRecordDto.class);
     }
 
     /**

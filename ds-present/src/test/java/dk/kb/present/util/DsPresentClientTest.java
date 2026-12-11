@@ -18,13 +18,9 @@ import dk.kb.present.config.ServiceConfig;
 import dk.kb.present.invoker.v1.ApiException;
 import dk.kb.present.model.v1.FormatDto;
 import dk.kb.present.model.v1.OriginDto;
-import dk.kb.storage.model.v1.DsRecordDto;
 import dk.kb.util.Resolver;
 import dk.kb.util.oauth2.KeycloakUtil;
 import dk.kb.util.webservice.OAuthConstants;
-import dk.kb.util.webservice.stream.ContinuationInputStream;
-import dk.kb.util.webservice.stream.ContinuationStream;
-import dk.kb.util.webservice.stream.ContinuationUtil;
 import org.apache.commons.io.IOUtils;
 import org.apache.cxf.jaxrs.utils.JAXRSUtils;
 import org.apache.cxf.message.MessageImpl;
@@ -39,7 +35,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
 import java.util.List;
-import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mockStatic;
@@ -83,45 +78,6 @@ public class DsPresentClientTest {
         catch(Exception e) {
             log.warn("Could not retrieve keycloak access token. Service will be called without Bearer access token");            
             e.printStackTrace();
-        }
-    }
-
-    @Test
-    public void testRemoteRecordsRaw() throws IOException {      
-        try (ContinuationInputStream<Long> recordsIS = remote.getRecordsJSON(
-                "ds.tv", 0L, 3L, FormatDto.JSON_LD)) {
-            String recordsStr = IOUtils.toString(recordsIS, StandardCharsets.UTF_8);
-            assertTrue(recordsStr.contains("\"id\":\"ds.tv:oai"),
-                    "At least 1 JSON block for a record should be returned");
-            assertNotNull(recordsIS.getContinuationToken(),
-                    "The continuation header '" + ContinuationUtil.HEADER_PAGING_CONTINUATION_TOKEN +
-                            "' should be present");
-            assertTrue(ContinuationUtil.getHasMore(recordsIS).isPresent(),
-                       "The continuation header '" + ContinuationUtil.HEADER_PAGING_HAS_MORE + "' should be present");
-        }
-    }
-
-    @Test
-    public void testRemoteRecordsStream() throws IOException {
-        try (ContinuationStream<DsRecordDto, Long> records = remote.getRecordsRawStream("ds.tv", 0L, 3L)) {
-            List<DsRecordDto> recordList = records.collect(Collectors.toList());
-
-            assertEquals(3L, recordList.size(), "The requested number of records should be received");
-            assertNotNull(records.getContinuationToken(),
-                    "The highest modification time should be present");
-            log.debug("Stated highest modification time was " + records.getContinuationToken());
-            assertEquals(recordList.get(recordList.size()-1).getmTime(),
-                         records.getContinuationToken(),
-                    "Received highest mTime should match stated highest mTime");
-        }
-    }
-
-    @Test
-    public void testRecordCount() throws IOException {       
-        try (ContinuationInputStream<Long> records = remote.getRecordsJSON("ds.tv", 0L, 1L, FormatDto.JSON_LD)) {
-            // Here we are implying that there are at least 1 record in the backing storage,
-            // which are "Deliverable units", in other words, records that contain actual metadata and are delivered.
-            assertEquals(1L, records.getRecordCount());
         }
     }
 
