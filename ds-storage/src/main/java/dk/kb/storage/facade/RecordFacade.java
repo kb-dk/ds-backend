@@ -11,11 +11,9 @@ import dk.kb.storage.model.v1.UpdateStrategyDto;
 import dk.kb.storage.storage.BaseModuleStorage;
 import dk.kb.storage.storage.RecordStorage;
 import dk.kb.storage.util.IdNormaliser;
-import dk.kb.util.Pair;
 import dk.kb.util.webservice.exception.InternalServiceException;
 import dk.kb.util.webservice.exception.InvalidArgumentServiceException;
 import dk.kb.util.webservice.exception.NotFoundServiceException;
-import dk.kb.util.webservice.stream.ExportWriter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -23,7 +21,6 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.atomic.AtomicLong;
 
 public class RecordFacade {
     private static final Logger log = LoggerFactory.getLogger(RecordFacade.class);
@@ -42,33 +39,6 @@ public class RecordFacade {
         return BaseModuleStorage.performStorageAction(id, RecordStorage.class, storage -> ((RecordStorage) storage).getReferenceIds(origin, mTime, batchSize,includeDeleted));
     }
 
-    public static Long getMinimalRecordsModifiedAfter(
-            ExportWriter writer, String origin, long mTime, long maxRecords, int batchSize) {
-        String id = String.format(Locale.ROOT, "getMinimalRecordsModifiedAfter(origin='%s', mTime=%d, maxRecords=%d, batchSize=%d)",
-                origin, mTime, maxRecords, batchSize);
-        long pending = maxRecords == -1 ? Long.MAX_VALUE : maxRecords; // -1 = all records
-        final AtomicLong lastMTime = new AtomicLong(mTime);
-        long totalDelivered = 0L;
-        while (pending > 0) {
-            int request = pending < batchSize ? (int) pending : batchSize;
-            long delivered = BaseModuleStorage.performStorageAction(id, RecordStorage.class, storage -> {
-                List<DsRecordMinimalDto> records = ((RecordStorage) storage).getReferenceIds(origin, lastMTime.get(), request, true);
-                writer.writeAll(records);
-                if (!records.isEmpty()) {
-                    lastMTime.set(records.get(records.size() - 1).getmTime());
-                }
-                return (long) records.size();
-            });
-            if (delivered == 0) {
-                break;
-            }
-            pending -= delivered;
-            totalDelivered += delivered;
-        }
-        log.info("Delivered '{}' records", totalDelivered);
-        return totalDelivered;
-    }
-    
     public static void createOrUpdateRecord(DsRecordDto record) {
         BaseModuleStorage.performStorageAction("createOrUpdateRecord(" + record.getId() + ")", RecordStorage.class, storage -> {
             validateOriginExists(record.getOrigin());
@@ -145,101 +115,6 @@ public class RecordFacade {
         return BaseModuleStorage.performStorageAction("getOriginStatistics", RecordStorage.class, storage -> {
             return ((RecordStorage) storage).getOriginStatictics();
         });
-    }
-
-    /**
-     * Get the count of records from a specific origin.
-     *
-     * @param origin to count amount of records from.
-     * @param mTime  is needed to deliver a number that is equal to the extracted values.
-     * @return the number of records sent through the stream.
-     */
-    public static long countRecordsInOrigin(String origin, long mTime) {
-        return BaseModuleStorage.performStorageAction("getAmountOfRecordsForOrigin(origin: " + origin + ")", RecordStorage.class, storage -> {
-            validateOriginExists(origin);
-            return ((RecordStorage) storage).getAmountOfRecordsForOrigin(origin, mTime);
-        });
-    }
-
-    /**
-     * Retrieve records (DsRecordDs) as a list. The local record tree will not be loaded as objects.
-     *
-     * @param origin     origin for the record. Origins are defined in the yaml file
-     * @param mTime      Retrieve records starting from this time
-     * @param maxRecords Number of maximum records to extract total
-     * @param batchSize  Number of records batch. No reason to change the default 1000.
-     * @return a long representing the total amount of records that have been written from storage.
-     */
-    public static Long getRecordsModifiedAfter(
-            ExportWriter writer, String origin, long mTime, long maxRecords, int batchSize) {
-        String id = String.format(Locale.ROOT, "writeRecordsModifiedAfter(origin='%s', mTime=%d, maxRecords=%d, batchSize=%d)",
-                origin, mTime, maxRecords, batchSize);
-        long pending = maxRecords == -1 ? Long.MAX_VALUE : maxRecords; // -1 = all records
-        final AtomicLong lastMTime = new AtomicLong(mTime);
-        long totalDelivered = 0L;
-        while (pending > 0) {
-            int request = pending < batchSize ? (int) pending : batchSize;
-            long delivered = BaseModuleStorage.performStorageAction(id, RecordStorage.class, storage -> {
-                ArrayList<DsRecordDto> records = ((RecordStorage) storage).getRecordsModifiedAfter(origin, lastMTime.get(), request);
-                writer.writeAll(records);
-                if (!records.isEmpty()) {
-                    lastMTime.set(records.get(records.size() - 1).getmTime());
-                }
-                return (long) records.size();
-            });
-            if (delivered == 0) {
-                break;
-            }
-            pending -= delivered;
-            totalDelivered += delivered;
-        }
-        log.info("Delivered '{}' records", totalDelivered);
-        return totalDelivered;
-    }
-
-    /**
-     * Retrieve records (DsRecordDs) as a list with the local tree loaded as object.
-     *
-     * @param origin     origin for the record. Origins are defined in the yaml file
-     * @param recordType Only retrieve records with this recordType
-     * @param mTime      Retrieve records starting from this time
-     * @param maxRecords Number of maximum records to extract total
-     * @param batchSize  Number of records batch. No reason to change the default 1000.
-     */
-    public static Long getRecordsByRecordTypeModifiedAfterWithLocalTree(
-            ExportWriter writer, String origin, RecordTypeDto recordType, long mTime, long maxRecords, int batchSize) {
-        String id = String.format(Locale.ROOT, "getRecordsByRecordTypeModifiedAfterWithLocalTree(origin='%s', recordType='%s' mTime=%d, maxRecords=%d, batchSize=%d)",
-                origin, recordType, mTime, maxRecords, batchSize);
-        long pending = maxRecords == -1 ? Long.MAX_VALUE : maxRecords; // -1 = all records
-        final AtomicLong lastMTime = new AtomicLong(mTime);
-        long totalDelivered = 0L;
-        while (pending > 0) {
-            int request = pending < batchSize ? (int) pending : batchSize;
-            long delivered = BaseModuleStorage.performStorageAction(id, RecordStorage.class, storage -> {
-                //important. Only load id's for performance. Then load the recordTree
-                ArrayList<String> ids = ((RecordStorage) storage).getRecordsIdsByRecordTypeModifiedAfter(origin, recordType, lastMTime.get(), request);
-
-                ArrayList<DsRecordDto> records = new ArrayList<>();
-                for (String singleId : ids) {
-                    records.add(getRecord(singleId));
-                }
-
-                // We have to load the localTree for the records                
-                records.forEach(RecordFacade::setLocalTreeForRecord);
-
-                writer.writeAll(records);
-                if (!records.isEmpty()) {
-                    lastMTime.set(records.get(records.size() - 1).getmTime());
-                }
-                return (long) records.size();
-            });
-            if (delivered == 0) {
-                break;
-            }
-            pending -= delivered;
-            totalDelivered += delivered;
-        }
-        return totalDelivered;
     }
 
     /**
@@ -401,47 +276,6 @@ public class RecordFacade {
             //We are not touching parent/children relation when deleting for real.
             return count;
         });
-    }
-
-    /**
-     * Extract max {@code record.mTime}, where {@code record.mTime > mTime} in {@code origin},
-     * ordered by {@code record.mTime} and limited to {@code maxRecords}.
-     * Secondarily, check whether there are any records with record.mTime higher than the returned
-     * maximum mTime.
-     *
-     * @param origin     only records from the {@code origin} will be inspected.
-     * @param mTime      only records with modification time larger than {@code mTime} will be inspected.
-     * @param maxRecords only this number of records will be inspected. {@code -1} means no limit.
-     * @return pair of (maximum {@code record.mTime} or null if no match, true if there exists at
-     * least 1 record with {@code record.mTime} higher than the maximum within the constraints).
-     */
-    public static Pair<Long, Boolean> getMaxMtimeAfter(String origin, long mTime, long maxRecords) {
-        return BaseModuleStorage.performStorageAction(
-                "getMaxMtimeAfter(origin='" + origin + "', mTime=" + mTime + ", maxRecords=" + maxRecords + ")",
-                RecordStorage.class,
-                storage -> ((RecordStorage) storage).getMaxMtimeAfter(origin, mTime, maxRecords));
-    }
-
-    /**
-     * Extract max {@code record.mTime}, where {@code record.mTime > mTime} in {@code origin},
-     * ordered by {@code record.mTime} and limited to {@code maxRecords}.
-     * Secondarily, check whether there are any records with record.mTime higher than the returned
-     * maximum mTime.
-     *
-     * @param origin     only records from the {@code origin} will be inspected.
-     * @param recordType only records with the given type will be inspected.
-     * @param mTime      only records with modification time larger than {@code mTime} will be inspected.
-     * @param maxRecords only this number of records will be inspected. {@code -1} means no limit.
-     * @return pair of (maximum {@code record.mTime} or null if no match, true if there exists at
-     * least 1 record with {@code record.mTime} higher than the maximum within the constraints).
-     */
-    public static Pair<Long, Boolean> getMaxMtimeAfter(
-            String origin, RecordTypeDto recordType, long mTime, long maxRecords) {
-        return BaseModuleStorage.performStorageAction(
-                "getMaxMtimeAfter(origin='" + origin + "', type='" + recordType + "', mTime=" + mTime +
-                        ", maxRecords=" + maxRecords + ")",
-                RecordStorage.class,
-                storage -> ((RecordStorage) storage).getMaxMtimeAfter(origin, recordType, mTime, maxRecords));
     }
 
     /**

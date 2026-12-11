@@ -49,10 +49,9 @@ public class DSStorage implements Storage {
      * Create a Storage connection to a ds-storage server.
      *
      * @param id the ID for the storage, used for connecting origins to storages.
-     * @param origin the origin used for requests to {@link DsStorageApi#getRecordsModifiedAfter(String, RecordTypeDto, Long, Long)}.
+     * @param origin the origin of the records in ds-storage.
      * @param storageUrl The full url to the service. Example: http://localhost:9072/ds-storage/v1/
-     * @param batchCount the number of records to request in one call when paging using
-     *                   {@link DsStorageApi#getRecordsModifiedAfter(String, RecordTypeDto, Long, Long)}.
+     * @param batchCount the number of records to request in one call.
      * @param isDefault if true, this is the default storage for origins.
      */
     @SuppressWarnings("JavadocLinkAsPlainText")

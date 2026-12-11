@@ -19,7 +19,6 @@ import dk.kb.storage.model.v1.DsRecordDto;
 import dk.kb.storage.model.v1.DsRecordMinimalDto;
 import dk.kb.storage.model.v1.OriginCountDto;
 import dk.kb.storage.model.v1.OriginDto;
-import dk.kb.storage.model.v1.RecordTypeDto;
 import dk.kb.storage.model.v1.RecordsCountDto;
 import dk.kb.storage.model.v1.RerunClusterRequestDto;
 import dk.kb.storage.model.v1.RerunClusterResponseDto;
@@ -29,13 +28,10 @@ import dk.kb.storage.model.v1.TranscriptionDto;
 import dk.kb.util.webservice.Service2ServiceRequest;
 import dk.kb.util.webservice.exception.InternalServiceException;
 import dk.kb.util.webservice.exception.ServiceException;
-import dk.kb.util.webservice.stream.ContinuationInputStream;
-import dk.kb.util.webservice.stream.ContinuationStream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.List;
@@ -218,33 +214,6 @@ public class DsStorageClient {
      * The records will only have the id, mTime, referenceId and kalturaId fields. This means that no actual data can be retrieved through this endpoint. It can however be used  for operations where the data from the record isn&#39;t needed. Such as updating Kaltura IDs for records, which is done with referenceId and kalturaId only. 
      *
      * @param origin The origin to extract records for (required)
-     * @param maxRecords Number of records to extract. (required)
-     * @param mTime Only extract records after this mTime. (optional, default to 0l)
-     * @return List&lt;DsRecordMinimalDto&gt;
-     * @throws ServiceException if fails to make API call
-     */
-    public List<DsRecordMinimalDto> getMinimalRecords (String origin, Integer maxRecords, Long mTime) throws ServiceException {   
-        try {
-            URI uri = new URIBuilder(serviceURI)
-                    .appendPathSegments("records","minimal")                                                               
-                    .addParameter("origin",origin)
-                    .addParameter("maxRecords",""+maxRecords)
-                    .addParameter("mTime",""+mTime)                    
-                    .build();
-            return Service2ServiceRequest.httpCallWithOAuthTokenAsDtoList(uri,"GET", new DsRecordMinimalDto(), null);              
-        }
-        catch (URISyntaxException e) {
-            log.error("Invalid url:"+e.getMessage());
-            throw new InternalServiceException(CLIENT_URL_EXCEPTION);               
-         }                                            
-    }
-
-    /**
-     * Get a list of minimal records having a referenceId after a given lastModified time
-     * Extract a list of records with a given batch size by origin and mTime larger than input. 
-     * The records will only have the id, mTime, referenceId and kalturaId fields. This means that no actual data can be retrieved through this endpoint. It can however be used  for operations where the data from the record isn&#39;t needed. Such as updating Kaltura IDs for records, which is done with referenceId and kalturaId only. 
-     *
-     * @param origin The origin to extract records for (required)
      * @param mTime Only extract records after this mTime. (optional, default to 0l)
      * @param maxRecords Number of records to extract. (required)
      * @param includeDeleted include soft deleted records
@@ -269,163 +238,6 @@ public class DsStorageClient {
     }
     
     
-    /**
-     * Call the remote ds-storage {@link #getRecordsModifiedAfter} and return the response in the form of a Stream 
-     * of records.
-     * The stream is unbounded by memory and gives access to the highest modification time (microseconds since
-     * Epoch 1970) for any record that will be delivered by the stream.
-     * Important: Ensure that the returned stream is closed to avoid resource leaks.
-     *
-     * @param origin     the origin for the records.
-     * @param mTime      Exclusive start time for records to deliver:
-     *                   Epoch time in microseconds (milliseconds times 1000).
-     * @param maxRecords the maximum number of records to deliver. -1 means no limit.
-     * @return a stream of records from the remote ds-storage.
-     * @throws IOException if the connection to the remote ds-storage failed.
-     */
-    public ContinuationStream<DsRecordDto, Long> getRecordsModifiedAfterStream(String origin, Long mTime, Long maxRecords)
-            throws IOException {
-        return getRecordsModifiedAfterJSON(origin, mTime, maxRecords)
-                .stream(DsRecordDto.class);
-    }
-
-    /**
-     * Call the remote ds-storage {@link #getRecordsByRecordTypeModifiedAfterLocalTreeJSON} and return the response
-     * in the form of a Stream of records.
-     * The stream is unbounded by memory and gives access to the highest modification time (microseconds since
-     * Epoch 1970) for any record that will be delivered by the stream {@link ContinuationStream#getContinuationToken}.
-     * Important: Ensure that the returned stream is closed to avoid resource leaks.
-     *
-     * @param origin     the origin for the records.
-     * @param recordType valid values {@code COLLECTION}, {@code DELIVERABLEUNIT}, {@code MANIFESTATION}.
-     * @param mTime      Exclusive start time for records to deliver:
-     *                   Epoch time in microseconds (milliseconds times 1000).
-     * @param maxRecords the maximum number of records to deliver. -1 means no limit.
-     * @return a stream of records from the remote ds-storage.
-     * @throws IOException if the connection to the remote ds-storage failed.
-     */
-    public ContinuationStream<DsRecordDto, Long> getRecordsByRecordTypeModifiedAfterLocalTreeStream(
-            String origin, RecordTypeDto recordType, Long mTime, Long maxRecords) throws IOException {
-        return getRecordsByRecordTypeModifiedAfterLocalTreeJSON(origin, recordType, mTime, maxRecords)
-                .stream(DsRecordDto.class);
-    }
-
-    /**
-     * Call the remote ds-storage {@link #getRecordsModifiedAfter} and return the JSON response unchanged as a wrapped
-     * bytestream.
-     * Important: Ensure that the returned stream is closed to avoid resource leaks.
-     *
-     * @param origin     the origin for the records.
-     * @param mTime      exclusive start time for records to deliver:
-     *                   Epoch time in microseconds (milliseconds times 1000).
-     * @param maxRecords the maximum number of records to deliver. -1 means no limit.
-     * @return a raw bytestream with the response from the remote ds-storage.
-     * @throws IOException if the connection to the remote ds-storage failed.
-     */
-    public ContinuationInputStream<Long> getRecordsModifiedAfterJSON(String origin, Long mTime, Long maxRecords)
-            throws IOException {
-        URI uri;
-        try {
-            uri = new URIBuilder(serviceURI)
-                    .appendPathSegments("records")                                
-                    .addParameter("origin", origin)
-                    .addParameter("mTime", Long.toString(mTime == null ? 0L : mTime))
-                    .addParameter("maxRecords", Long.toString(maxRecords == null ? 10 : maxRecords))
-                    .build();
-        }
-        catch (URISyntaxException e) {
-                log.error("Invalid url:"+e.getMessage());
-                throw new InternalServiceException(CLIENT_URL_EXCEPTION);                           
-        }
-
-        log.debug("Opening streaming connection to '{}'", uri);
-        return ContinuationInputStream.from(uri, Long::valueOf);
-    }
-
-    /**
-     * Call the remote ds-storage {@link #getRecordsByRecordTypeModifiedAfterLocalTreeJSON} and return the JSON response
-     * unchanged as a wrapped bytestream.
-     * Important: Ensure that the returned stream is closed to avoid resource leaks.
-     *
-     * @param origin     the origin for the records.
-     * @param recordType valid values {@code COLLECTION}, {@code DELIVERABLEUNIT}, {@code MANIFESTATION}.
-     * @param mTime      exclusive start time for records to deliver:
-     *                   Epoch time in microseconds (milliseconds times 1000).
-     * @param maxRecords the maximum number of records to deliver. -1 means no limit.
-     * @return a raw bytestream with the response from the remote ds-storage.
-     * @throws IOException if the connection to the remote ds-storage failed.
-     */
-    public ContinuationInputStream<Long> getRecordsByRecordTypeModifiedAfterLocalTreeJSON(
-            String origin, RecordTypeDto recordType, Long mTime, Long maxRecords) throws IOException {
-        URI uri;
-        try {
-            uri = new URIBuilder(serviceURI)
-                    .appendPathSegments("records")
-                    .addParameter("origin", origin)
-                    .addParameter("recordType", recordType.toString())
-                    .addParameter("mTime", Long.toString(mTime == null ? 0L : mTime))
-                    .addParameter("maxRecords", Long.toString(maxRecords == null ? 10 : maxRecords))
-                    .build();
-        }
-        catch (URISyntaxException e) {
-                log.error("Invalid url:"+e.getMessage());
-                throw new InternalServiceException(CLIENT_URL_EXCEPTION);                      
-        }
-
-        log.debug("Opening streaming connection to '{}'", uri);      
-        return ContinuationInputStream.from(uri, Long::valueOf);       
-    }
-
-    /**
-     * Call the remote ds-storage {@link #getMinimalRecords(String, Integer, Long)} and return the response in the form of a Stream
-     * of records. Get a stream of minimal records having a referenceId after a given lastModified time. The records will only have the id, mTime, referenceId and kalturaId fields
-     * available.
-     * The stream is unbounded by memory and gives access to the highest modification time (microseconds since
-     * Epoch 1970) for any record that will be delivered by the stream.
-     * Important: Ensure that the returned stream is closed to avoid resource leaks.
-     *
-     * @param origin     the origin for the records.
-     * @param mTimeFrom      Exclusive start time for records to deliver:
-     *                   Epoch time in microseconds (milliseconds times 1000).
-     * @param maxRecords the maximum number of records to deliver. -1 means no limit.
-     * @return a stream of records from the remote ds-storage.
-     * @throws IOException if the connection to the remote ds-storage failed.
-     */
-    public ContinuationStream<DsRecordMinimalDto, Long> getDsRecordsMinimalModifiedAfterStream(String origin, int maxRecords, long mTimeFrom) throws IOException {
-        return getMinimalRecordsModifiedAfterJSON(origin, mTimeFrom, (long) maxRecords)
-                .stream(DsRecordMinimalDto.class);
-    }
-
-    /**
-     * Call the remote ds-storage {@link #getMinimalRecords} and return the JSON response unchanged as a wrapped bytestream.
-     * Important: Ensure that the returned stream is closed to avoid resource leaks.
-     *
-     * @param origin     the origin for the records.
-     * @param mTime      exclusive start time for records to deliver:
-     *                   Epoch time in microseconds (milliseconds times 1000).
-     * @param maxRecords the maximum number of records to deliver. -1 means no limit.
-     * @return a raw bytestream with the response from the remote ds-storage.
-     * @throws IOException if the connection to the remote ds-storage failed.
-     */
-    public ContinuationInputStream<Long> getMinimalRecordsModifiedAfterJSON(String origin, Long mTime, Long maxRecords)
-            throws IOException {
-        URI uri;
-        try {
-            uri = new URIBuilder(serviceURI)                    
-                    .appendPathSegments("records","minimal")                                        
-                    .addParameter("origin", origin)
-                    .addParameter("mTime", Long.toString(mTime == null ? 0L : mTime))
-                    .addParameter("maxRecords", Long.toString(maxRecords == null ? 10 : maxRecords))
-                    .build();
-        } catch (URISyntaxException e) {
-            log.error("Invalid url:"+e.getMessage());
-            throw new InternalServiceException(CLIENT_URL_EXCEPTION);
-        }
-
-        log.debug("Opening streaming connection to '{}'", uri);
-        return ContinuationInputStream.from(uri, Long::valueOf);
-    }
-
     /**
      * Update the referenceId for a record,
      * The referenceId is an id in the external system for the record.

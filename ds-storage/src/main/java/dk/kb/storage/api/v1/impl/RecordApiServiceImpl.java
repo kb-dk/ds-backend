@@ -7,13 +7,8 @@ import dk.kb.storage.model.v1.DsRecordDto;
 import dk.kb.storage.model.v1.DsRecordMinimalDto;
 import dk.kb.storage.model.v1.OriginCountDto;
 import dk.kb.storage.model.v1.OriginDto;
-import dk.kb.storage.model.v1.RecordTypeDto;
 import dk.kb.storage.model.v1.RecordsCountDto;
-import dk.kb.util.Pair;
 import dk.kb.util.webservice.ImplBase;
-import dk.kb.util.webservice.stream.ExportWriter;
-import dk.kb.util.webservice.stream.ExportWriterFactory;
-import dk.kb.util.webservice.stream.ContinuationUtil;
 import org.apache.cxf.jaxrs.ext.MessageContext;
 import org.apache.cxf.interceptor.InInterceptors;
 import org.slf4j.Logger;
@@ -90,110 +85,6 @@ public class RecordApiServiceImpl extends ImplBase implements RecordApi {
             return originList;
         } catch (Exception e) {
             throw handleException(e);
-        }
-    }
-
-    @Override
-    public StreamingOutput getRecordsModifiedAfter(String origin,RecordTypeDto recordType, Long mTime, Long maxRecords) {
-        if (recordType != null) {
-            return getRecordsByRecordTypeModifiedAfterLocalTree(origin,recordType, mTime,  maxRecords);
-        }
-        else {
-            return getRecordsModifiedAfterNoLocalTree( origin, mTime, maxRecords);
-        }       
-    }
-
-    private StreamingOutput getRecordsModifiedAfterNoLocalTree(String origin, Long mTime, Long maxRecords) {
-        try {
-            log.debug("getRecordsModifiedAfter(origin='{}', mTime={}, maxRecords={}) with batchSize={} " +
-                      "called with call details: {}",
-                      origin, mTime, maxRecords, ServiceConfig.getDBBatchSize(), getCallDetails());
-            // Both mTime and maxRecords defaults should be set in the OpenAPI YAML, but the current version of
-            // the OpenAPI generator does not support defaults for longs (int64)
-            long finalMTime = mTime == null ? 0L : mTime;
-            long finalMaxRecords = maxRecords == null ? 1000L : maxRecords;
-
-            // Count records in the origin we are extracting from
-            long recordsInOrigin = RecordFacade.countRecordsInOrigin(origin, finalMTime);
-            setHeaders(finalMTime, finalMaxRecords, RecordFacade.getMaxMtimeAfter(origin, finalMTime, finalMaxRecords), recordsInOrigin);
-
-            return output -> {
-                try (ExportWriter writer = ExportWriterFactory.wrap(
-                        output, httpServletResponse, ExportWriterFactory.FORMAT.json, false, "records")) {
-                    RecordFacade.getRecordsModifiedAfter(writer, origin, finalMTime, finalMaxRecords, ServiceConfig.getDBBatchSize());
-                }
-            };
-        } catch (Exception e){
-            throw handleException(e);
-        }
-    }
-
-    private StreamingOutput getRecordsByRecordTypeModifiedAfterLocalTree(String origin, RecordTypeDto recordType, Long mTime, Long maxRecords) {
-        try {
-            log.debug(" getRecordsByRecordTypeModifiedAfterLocalTree(origin='{}', recordtype='{}', mTime={}, maxRecords={}) with batchSize={} " +
-                      "called with call details: {}",
-                      origin, recordType, mTime, maxRecords, ServiceConfig.getDBBatchSize(), getCallDetails());
-            // Both mTime and maxRecords defaults should be set in the OpenAPI YAML, but the current version of
-            // the OpenAPI generator does not support defaults for longs (int64)
-            long finalMTime = mTime == null ? 0L : mTime;
-            long finalMaxRecords = maxRecords == null ? 1000L : maxRecords;
-
-            long recordsInOrigin = RecordFacade.countRecordsInOrigin(origin, finalMTime); //TODO Victor. Shouldn't this also use recordType when counting?
-            setHeaders(finalMTime, finalMaxRecords, RecordFacade.getMaxMtimeAfter(origin, finalMTime, finalMaxRecords), recordsInOrigin);
-
-            return output -> {
-                try (ExportWriter writer = ExportWriterFactory.wrap(
-                        output, httpServletResponse, ExportWriterFactory.FORMAT.json, false, "records")) {
-                    RecordFacade.getRecordsByRecordTypeModifiedAfterWithLocalTree(writer, origin, recordType, finalMTime, finalMaxRecords, ServiceConfig.getDBBatchSize());
-                }
-            };
-        } catch (Exception e){
-            throw handleException(e);
-        }
-    }
-
-    /**
-     * Set headers for the response delivered through the API endpoint. The method tries to set the following headers
-     * explicitly: Content-Disposition, Paging-Continuation-Token, Paging-Has-More and Paging-Record-Count.
-     *
-     * @param finalMTime is used to determine how to set the Content-Disposition header.
-     * @param finalMaxRecords is used to determine how to set the Content-Disposition header.
-     * @param continuationPair contains the values for the Paging-Continuation-Token and Paging-Has-More headers.
-     *                         See {@link RecordFacade#getMaxMtimeAfter(String, long, long)} and
-     *                         {@link RecordFacade#getMaxMtimeAfter(String, RecordTypeDto, long, long)} for explanation.
-     * @param recordsInOrigin the amount of records available from the backing DsStorage during the call.
-     */
-    private void setHeaders(long finalMTime, long finalMaxRecords, Pair<Long, Boolean> continuationPair, long recordsInOrigin) {
-        setContentDispositionHeader(finalMTime, finalMaxRecords);
-        ContinuationUtil.setHeaders(httpServletResponse, continuationPair);
-
-        // Figure which value is the correct amount to be used for the Paging-Record-Count header.
-        long returnedRecords = Math.min(finalMaxRecords, recordsInOrigin);
-        if (finalMaxRecords == -1L){
-            returnedRecords = recordsInOrigin;
-        }
-
-        ContinuationUtil.setHeaderRecordCount(httpServletResponse, returnedRecords);
-    }
-
-    /**
-     * Determines the value for the Content-Disposition header by looking at the value of finalMaxRecords.
-     *
-     * @param finalMTime value used to construct the filename used on in header.
-     * @param finalMaxRecords amount of records being requested. If this value is more than 2, then the response is
-     *                        shown inline.
-     */
-    private void setContentDispositionHeader(long finalMTime, long finalMaxRecords) {
-        String filename = "records_" + finalMTime + ".json";
-        if (finalMaxRecords < 2) { // The Swagger GUI is extremely sluggish for inline rendering
-            // A few records is ok to show inline in the Swagger GUI:
-            // Show inline in Swagger UI, inline when opened directly in browser
-            httpServletResponse.setHeader("Content-Disposition", "inline; filename=\"" + filename + "\"");
-        } else {
-            // When there are a lot of records, they should not be displayed inline in the OpenAPI GUI:
-            // Show download link in Swagger UI, inline when opened directly in browser
-            // https://github.com/swagger-api/swagger-ui/issues/3832
-            httpServletResponse.setHeader("Content-Disposition", "inline; swaggerDownload=\"attachment\"; filename=\"" + filename + "\"");
         }
     }
 
@@ -304,35 +195,6 @@ public class RecordApiServiceImpl extends ImplBase implements RecordApi {
         }
     }
              
-    /**
-    * Get a list of records after a given mTime. The records will only have fields
-    * id, mTime, referenceid and kalturaid defined
-    *
-    * @param origin The origin to fetch records from
-    * @param maxRecords Number of maximum records to return
-    * @param mTime only fetch records with mTime larger that this
-    * @return List of records only have fields id, mTime, referenceid and kalturaid
-    */
-    @Override
-    public StreamingOutput getMinimalRecords(String origin, Integer maxRecords, Long mTime) {
-        log.debug("referenceIds called with call details: {}", getCallDetails());
-
-        // Both mTime and maxRecords defaults should be set in the OpenAPI YAML, but the current version of
-        // the OpenAPI generator does not support defaults for longs (int64)
-        long finalMTime = mTime == null ? 0L : mTime;
-        long finalMaxRecords = maxRecords == null ? 1000L : maxRecords;
-
-        long recordsInOrigin = RecordFacade.countRecordsInOrigin(origin, finalMTime); //TODO Victor. Shouldn't this also use recordType when counting?
-        setHeaders(finalMTime, finalMaxRecords, RecordFacade.getMaxMtimeAfter(origin, finalMTime, finalMaxRecords), recordsInOrigin);
-
-        return output -> {
-            try (ExportWriter writer = ExportWriterFactory.wrap(
-                    output, httpServletResponse, ExportWriterFactory.FORMAT.json, false, "records")) {
-                RecordFacade.getMinimalRecordsModifiedAfter(writer, origin, finalMTime, finalMaxRecords, ServiceConfig.getDBBatchSize());
-            }
-        };
-    }
-
     @Override
     public List<DsRecordMinimalDto> getMinimalRecordsJson(@NotNull String origin, @NotNull Integer maxRecords, Long mTime, Boolean includeDeleted) {
         log.debug("getMinimalRecordsJson() called with call details: {}", getCallDetails());
