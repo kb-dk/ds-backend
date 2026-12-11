@@ -14,20 +14,16 @@
  */
 package dk.kb.present.storage;
 
-import dk.kb.present.util.Combiner;
 import dk.kb.storage.model.v1.DsRecordDto;
-import dk.kb.storage.model.v1.RecordTypeDto;
 import dk.kb.storage.model.v1.RerunClusterResponseDto;
 import dk.kb.storage.model.v1.SummaryResponseDto;
 import dk.kb.storage.model.v1.TranscriptionDto;
 import dk.kb.util.webservice.exception.NotFoundServiceException;
-import dk.kb.util.webservice.stream.ContinuationStream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.util.*;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
@@ -143,24 +139,6 @@ public class MultiStorage implements Storage {
             return record.get();
         }
         throw new NotFoundServiceException("Unable to locate record with id '" + id + "'");
-    }
-
-    @Override
-    public ContinuationStream<DsRecordDto, Long> getDSRecords(String origin, long mTime, long maxRecords) {
-        List<Stream<DsRecordDto>> providers = getStorages()
-                .map(storage -> storage.getDSRecords(origin, mTime, maxRecords))
-                .collect(Collectors.toList());
-
-        // TODO: Implementing continuation token this requires holding up to maxRecords in memory. Not acceptable!
-        return new ContinuationStream<>(Combiner.mergeStreams(providers, Comparator.comparingLong(DsRecordDto::getmTime))
-                .limit(maxRecords == -1 ? Long.MAX_VALUE : maxRecords),
-                null, null);
-    }
-
-    @Override
-    public ContinuationStream<DsRecordDto, Long> getDSRecordsByRecordTypeLocalTree(String origin, RecordTypeDto recordType, long mTime, long maxRecords) {
-        // TODO: Make a proper implementation that filters on type
-        return getDSRecords(origin, mTime, maxRecords);
     }
 
     @Override

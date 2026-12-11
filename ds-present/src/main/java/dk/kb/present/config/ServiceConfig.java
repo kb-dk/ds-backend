@@ -492,7 +492,6 @@ public class ServiceConfig {
     private static final String LICENSE_URL_KEY = "licensemodule.url";
     private static final String LICENSE_ALLOWALL_KEY = "licensemodule.allowall";
     private static final String USE_TRANSCRIPTIONS_KEY = "index.useTransriptions";
-    private static final String STOP_ON_ERROR_KEY = "records.errorHandling.stop";
     private static final String RECORD_ID_PATTERN_KEY = ".record.id.pattern";
     private static final String ORIGIN_PREFIX_PATTERN_KEY = ".origin.prefix.pattern";
 
@@ -517,14 +516,6 @@ public class ServiceConfig {
      */
     public static boolean isUseTranscriptionsEnabled() {
         return getConfig().getValue(USE_TRANSCRIPTIONS_KEY, Boolean.class);
-    }
-
-    /**
-     * @return if true, a single record error during records-export stops the whole flow. If false, it is logged
-     * and skipped. Defaults to {@code true}.
-     */
-    public static boolean isStopOnErrorEnabled() {
-        return getConfig().getOptionalValue(STOP_ON_ERROR_KEY, Boolean.class).orElse(true);
     }
 
     /**

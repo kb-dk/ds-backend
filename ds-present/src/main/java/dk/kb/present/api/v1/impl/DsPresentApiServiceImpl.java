@@ -8,7 +8,6 @@ import dk.kb.present.model.v1.OriginDto;
 import dk.kb.present.webservice.AccessUtil;
 import dk.kb.util.webservice.exception.ForbiddenServiceException;
 import dk.kb.util.webservice.ImplBase;
-import dk.kb.util.webservice.exception.InternalServiceException;
 import dk.kb.util.webservice.exception.NotFoundServiceException;
 import dk.kb.util.webservice.exception.ServiceException;
 
@@ -16,10 +15,8 @@ import org.apache.cxf.interceptor.InInterceptors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import javax.ws.rs.core.StreamingOutput;
 import java.io.IOException;
 import java.util.List;
-import java.util.Map;
 
 /**
  * ds-present
@@ -132,49 +129,6 @@ public class DsPresentApiServiceImpl extends ImplBase implements DsPresentApi {
             Stats.GET_RECORD.addNS(System.nanoTime()-startNS);
             log.debug("getRecord(id='{}', format='{}') finished with stats {}",
                     id, format, Stats.GET_RECORD);
-        }
-    }
-
-    @Override
-    public StreamingOutput getRecords(String origin, Long mTime, Long maxRecords, FormatDto format) {
-        log.debug("getRecords(origin='{}', mTime={}, maxRecords={}, format='{}') called with groups {} " +
-                        "and call details: {}",
-                  origin, mTime, maxRecords, format, AccessUtil.getGroups(httpHeaders), getCallDetails());
-        if (origin == null) {
-            throw new InternalServiceException("origin must be specified but was not");
-        }
-        try {
-            long finalMTime = mTime == null ? 0L : mTime;
-            long finalMaxRecords = maxRecords == null ? 1000L : maxRecords;
-            return PresentFacade.getRecords(
-                    httpServletResponse, origin, finalMTime, finalMaxRecords, format,
-                    AccessUtil.createAccessFilter(AccessUtil.getGroups(httpHeaders), RECORD_ACCESS_TYPE));
-        } catch (Exception e){
-            throw handleException(e);
-        }
-    }
-
-    @Override
-    public StreamingOutput getRecordsRaw(String origin, Long mTime, Long maxRecords, Boolean asJsonLines) {
-        log.debug("getRawRecords(origin='{}', mTime={}, maxRecords={}, asJsonLines={}) called with groups {} " +
-                        "and call details: {}",
-                origin, mTime, maxRecords, asJsonLines, AccessUtil.getGroups(httpHeaders), getCallDetails());
-        if (origin == null) {
-            throw new InternalServiceException("origin must be specified but was not");
-        }
-        if (asJsonLines == null){
-            asJsonLines = false;
-        }
-
-        try {
-            long finalMTime = mTime == null ? 0L : mTime;
-            long finalMaxRecords = maxRecords == null ? 1000L : maxRecords;
-            return PresentFacade.getRecordsRaw(
-                    httpServletResponse, origin, finalMTime, finalMaxRecords,
-                    AccessUtil.createAccessFilter(AccessUtil.getGroups(httpHeaders), RECORD_ACCESS_TYPE),
-                    asJsonLines);
-        } catch (Exception e){
-            throw handleException(e);
         }
     }
 

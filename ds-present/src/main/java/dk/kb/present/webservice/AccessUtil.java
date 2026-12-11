@@ -27,7 +27,6 @@ import org.slf4j.LoggerFactory;
 import javax.ws.rs.core.HttpHeaders;
 import java.util.*;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 
 /**
  * Helpers for determining access conditions for material, based on caller credentials and ds-license setup.
@@ -93,60 +92,6 @@ public class AccessUtil {
                 return DsPresentApiServiceImpl.ACCESS.not_exists;
             }
             throw new InternalServiceException("Unable to determine access for '" + id + "'");
-        };
-    }
-
-    /**
-     * Based on user credentials (not used yet as it requires pending OAuth2-integration) and ds-license setup,
-     * the produced function isolate the IDs that the caller is allowed to see metadata for.
-     * Order is preserved, input is never changed, output is always a new list.
-     *
-     * @param groups token derived user groups.
-     * @param presentationType as defined in ds-license, e.g. {@code Search}, {@code Stream}, {@code Thumbnails}...
-     * @return function converting a list of IDs to allowed IDs.
-     */
-    // Note: When OAuth2 support is added, this method should probably be extended with a HttpServletRequest parameter
-    public static Function<List<String>, List<String>> createAccessFilter(
-            Set<String> groups, String presentationType) {
-        return ids -> {
-            if (licenseAllowAll || ids.isEmpty() ||
-                    groups.contains(GROUP_ADMIN) || groups.contains(GROUP_INTERNAL_SERVICE)) {
-                logAllowanceForGroups(groups);
-                return new ArrayList<>(ids);
-            }
-
-            // Temporary singular role while we wait for OAuth2
-            UserObjAttributeDto everybody = new UserObjAttributeDto()
-                    .attribute("everybody")
-                    .values(List.of("yes"));
-
-            CheckAccessForIdsInputDto input = new CheckAccessForIdsInputDto()
-                    .accessIds(ids)
-                    .presentationType(presentationType)
-                    .attributes(List.of(everybody));
-            CheckAccessForIdsOutputDto response;
-            try {
-                response = getLicenseClient().checkAccessForIds(input);
-            } catch (Exception e) {
-                String message = String.format(Locale.ROOT,
-                        "Exception calling license server for %d IDs with attributes %s. First ID='%s'",
-                        ids.size(), everybody, ids.get(0));
-                log.warn(message, e);
-                throw new InternalServiceException(message + ". This error has been logged");
-            }
-            if (response.getAccessIds() != null) {
-                if (response.getAccessIds().size() == ids.size()) {
-                    log.debug("All requested IDs are available.");
-                    // New array creation to ensure decoupling of input & output
-                    return new ArrayList<>(ids);
-                }
-                Set<String> allowed = new HashSet<>(response.getAccessIds());
-                log.debug("Returning all allowed IDs from the requested IDs");
-                return ids.stream().filter(allowed::contains).collect(Collectors.toList());
-            }
-            // TODO: Should a warning be logged here? Will getAccessIds return null if no IDs are allowed?
-            log.warn("Current user does not have access to any of the requested IDs");
-            return Collections.emptyList();
         };
     }
 
