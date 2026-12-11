@@ -1,6 +1,6 @@
 package dk.kb.util.webservice;
 
-import java.util.concurrent.Callable;
+import java.util.function.Supplier;
 
 /**
  * Holds an OAuth2 token for a thread without a CXF message, such as a worker thread.
@@ -27,11 +27,11 @@ public final class TokenHolder {
      * @param task  the task to run.
      * @return the wrapped task.
      */
-    public static <T> Callable<T> withToken(String token, Callable<T> task) {
+    public static <T> Supplier<T> withToken(String token, Supplier<T> task) {
         return () -> {
             TOKEN.set(token);
             try {
-                return task.call();
+                return task.get();
             } finally {
                 TOKEN.remove();
             }

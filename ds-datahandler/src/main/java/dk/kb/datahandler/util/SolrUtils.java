@@ -42,12 +42,11 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutionException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 public class SolrUtils {
     
@@ -160,7 +159,7 @@ public class SolrUtils {
                          "'{}' documents have been indexed through this request.",
                          records.size(), origin, mTime, documents);
 
-                List<Callable<RecordIndexResult>> tasks = createTasks(records, presentClient, accessToken, solrUpdateUrl);
+                List<Supplier<RecordIndexResult>> tasks = createTasks(records, presentClient, accessToken, solrUpdateUrl);
                 BatchOutcome batch = BatchOutcome.of(records, runBatch(executor, tasks));
 
                 logFailures(origin, batch.failures);
@@ -245,9 +244,9 @@ public class SolrUtils {
      * @param solrUpdateUrl the solr update handler. Must not carry a commit parameter.
      * @return the tasks, in the order of the records.
      */
-    private static List<Callable<RecordIndexResult>> createTasks(
+    private static List<Supplier<RecordIndexResult>> createTasks(
             List<DsRecordMinimalDto> records, DsPresentClient presentClient, String accessToken, URL solrUpdateUrl) {
-        List<Callable<RecordIndexResult>> tasks = new ArrayList<>(records.size());
+        List<Supplier<RecordIndexResult>> tasks = new ArrayList<>(records.size());
         for (DsRecordMinimalDto record : records) {
             final String recordId = record.getId();
             tasks.add(isDeleted(record)
@@ -263,22 +262,13 @@ public class SolrUtils {
      * @param executor the pool to run the tasks on.
      * @param tasks    one task per record in the batch.
      * @return the results, in the order of the tasks.
-     * @throws InternalServiceException if the wait was interrupted or a task did not produce a result.
      */
     private static List<RecordIndexResult> runBatch(
-            ExecutorService executor, List<Callable<RecordIndexResult>> tasks) {
-        try {
-            List<RecordIndexResult> results = new ArrayList<>(tasks.size());
-            for (Future<RecordIndexResult> future : executor.invokeAll(tasks)) {
-                results.add(future.get());
-            }
-            return results;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new InternalServiceException(e);
-        } catch (ExecutionException e) {
-            throw new InternalServiceException(e);
-        }
+            ExecutorService executor, List<Supplier<RecordIndexResult>> tasks) {
+        List<CompletableFuture<RecordIndexResult>> futures = tasks.stream()
+                .map(task -> CompletableFuture.supplyAsync(task, executor))
+                .toList();
+        return futures.stream().map(CompletableFuture::join).toList();
     }
 
     /**
