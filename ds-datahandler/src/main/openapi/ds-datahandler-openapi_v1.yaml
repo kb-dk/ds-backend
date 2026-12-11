@@ -133,20 +133,6 @@ paths:
                 items:
                   type: string
 
-  /oai/config:
-    get:
-      tags:
-        - '${project.name}'
-      summary: 'Retrieve list of configured OAI-PMH targets'
-      operationId: getOaiTargetsConfiguration
-      responses:
-        '200':
-          description: 'The full list of configured OAI-PMH targets will all parameters. The name is the key used when starting a new import.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/OaiTargetList'
-
   /oai/import/full:
     get:
       tags:
@@ -199,6 +185,61 @@ paths:
                 type: integer
                 format: int32
 
+  /preservica/import:
+    get:
+      tags:
+        - '${project.name}'
+      summary: 'EXPERIMENTAL: Full ingest of an OAI target, listing records with the Preservica Content API search and fetching each with OAI GetRecord.'
+      description: |
+        Alternative to `/oai/import/full` for OAI targets with a `preservicaSearch` configuration. Information
+        objects matching the configured search restrictions are paged in `xip.updated` order, fetched with OAI
+        GetRecord and passed through the same filter as the OAI harvest. `xip.updated` is the OAI datestamp, so an
+        object changed during the run is fetched again when paging reaches its new `xip.updated`.
+
+        Only live objects are written: deletions in Preservica, and objects that stopped matching the search, are not
+        detected. They arrive with the OAI delta import, which is why a run never moves the OAI datestamp forward.
+        The job finishes even if the socket is closed from the client triggering the call. It is listed with type
+        `preservica search` and category `oai harvest`, so it cannot run at the same time as an OAI harvest of the
+        same target.
+
+        After each page, the last `xip.updated` ingested is stored as the target's full ingest progress. With
+        `type=resume` a stopped run continues from the stored progress; `type=full` discards it and starts from the
+        start. A successful run removes the progress and sets the target's OAI datestamp to one hour before the run
+        started (the start of the first run for a resumed one), to cover lag in the search index. If the target
+        already has an earlier OAI datestamp, that one is kept.
+
+        A record whose OAI GetRecord fails is skipped, and its identifier is listed in the job message. The run fails
+        once more than the target's `maxFailedRecords` have failed. Skipped records are not fetched again by the OAI
+        delta import unless they change, so they must be ingested again separately.
+      security:
+        - KBOAuth:
+            - any
+      operationId: preservicaIngestFull
+      parameters:
+        - name: oaiTarget
+          in: query
+          description: 'Name of the OAI target. It must have a preservicaSearch configuration.'
+          required: true
+          schema:
+            type: string
+            enum: [ "${config:oaiTargets[*].name}" ]
+        - name: type
+          in: query
+          description: |
+            * `full`: discard the stored progress and start from the start.
+            * `resume`: continue from the stored progress, or start from the start if there is none.
+          required: true
+          schema:
+            $ref: '#/components/schemas/SearchIngestType'
+      responses:
+        '200':
+          description: OK. Returns total number of records processed.
+          content:
+            application/json:
+              schema:
+                type: integer
+                format: int32
+
   /solr/index:
     get:
       tags:
@@ -224,7 +265,7 @@ paths:
             than the last date_modified in the solr index will be fetched, transformed and indexed.
           required: true
           schema:
-            $ref: '#/components/schemas/Type'
+            $ref: '#/components/schemas/IndexType'
       responses:
         '200':
           description: OK.
@@ -466,11 +507,6 @@ components:
           type: string
           description: 'The time for the latest commit of the deplyed branch.'
 
-    OaiTargetList:
-      type: array
-      items:
-        $ref: '#/components/schemas/OaiTarget'
-
     OaiTarget:
       type: object
       required:
@@ -543,6 +579,48 @@ components:
           type: string
           description: BaseURL for the enrichment fragment service
           example: 'http://example.com/'
+        parallel:
+          type: integer
+          format: int32
+          description: 'Number of parallel OAI GetRecord calls when records are fetched one at a time.'
+          default: 8
+        maxFailedRecords:
+          type: integer
+          format: int32
+          description: |
+            When records are fetched one at a time, the number of records whose GetRecord may fail before the run
+            fails. Failed records are skipped and listed in the job message. 0 fails the run on the first failure.
+          default: 100
+        preservicaSearch:
+          $ref: '#/components/schemas/PreservicaSearch'
+
+    PreservicaSearch:
+      type: object
+      description: 'Preservica Content API search used to list the records of an OAI target.'
+      required:
+        - apiUrl
+        - query
+      properties:
+        apiUrl:
+          type: string
+          description: 'Base URL of the Preservica API.'
+          example: 'https://preservica.example.com'
+        username:
+          type: string
+        password:
+          type: string
+        query:
+          type: string
+          description: |
+            Preservica search expression as JSON, see the search endpoint of the Preservica Content API.
+            It must not contain `q` or `sort`, which are set by the harvester as it pages on `xip.updated`. All other
+            keys, e.g. `fields`, are sent as configured. The search must only return information objects (restrict
+            `xip.document_type` to `IO`); any other hit fails the run.
+          example: '{"fields":[{"name":"xip.document_type","values":["IO"]},{"name":"xip.security_descriptor","values":["pligtafleveringRadioTvOpenProgram"]},{"name":"pbcore.PBchannel","values":["dr*"]},{"name":"pbcore.PBformatmedia","values":["Moving Image","Sound"]}]}'
+        pageSize:
+          type: integer
+          format: int32
+          default: 1000
 
     Job:
       type: object
@@ -600,6 +678,22 @@ components:
 
     Type:
       type: string
+      description: 'The kind of job. Shown in the job list; it does not affect which jobs block each other.'
+      enum:
+        - full
+        - delta
+        - preservica search
+      x-enum-varnames:
+        - FULL
+        - DELTA
+        - PRESERVICA_SEARCH
+      x-enum-descriptions:
+        - full
+        - delta
+        - Full ingest listed with the Preservica search and fetched with OAI GetRecord
+
+    IndexType:
+      type: string
       enum:
         - full
         - delta
@@ -609,6 +703,18 @@ components:
       x-enum-descriptions:
         - full
         - delta
+
+    SearchIngestType:
+      type: string
+      enum:
+        - full
+        - resume
+      x-enum-varnames:
+        - FULL
+        - RESUME
+      x-enum-descriptions:
+        - Discard the stored progress and start from the start
+        - Continue from the stored progress
 
     Category:
       type: string

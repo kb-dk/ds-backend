@@ -21,6 +21,26 @@ oaiTargets:
     metadataPrefix: XIP_full_schema
     description: Radio- og TV-udsendelser
     filter: dr
+    # Number of parallel OAI GetRecord calls, used by /preservica/import
+    #parallel: 8
+    # Number of records whose GetRecord may fail, and are skipped, before /preservica/import fails
+    #maxFailedRecords: 100
+    # Optional Preservica Content API search, used by /preservica/import to list the records
+    #preservicaSearch:
+    #  apiUrl: https://XXXXXXXXX.statsbiblioteket.dk
+    #  user: XXXXXXXXX
+    #  password: XXXXXXXXX
+    #  # Preservica search expression as JSON, without q and sort: the harvester sets them as it pages on xip.updated.
+    #  # It must only return information objects (xip.document_type IO).
+    #  # The security descriptor matches what the OAI endpoint delivers; trashed objects are tagged 'deleted'.
+    #  query: >-
+    #    {"fields": [
+    #      {"name": "xip.document_type", "values": ["IO"]},
+    #      {"name": "xip.security_descriptor", "values": ["pligtafleveringRadioTvOpenProgram"]},
+    #      {"name": "pbcore.PBchannel", "values": ["dr*"]},
+    #      {"name": "pbcore.PBformatmedia", "values": ["Moving Image", "Sound"]}
+    #    ]}
+    #  pageSize: 1000
 
 # Settings for OAI-PMH harvest
 oaiSettings:

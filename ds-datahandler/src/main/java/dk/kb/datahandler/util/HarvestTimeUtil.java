@@ -13,6 +13,7 @@ import java.text.SimpleDateFormat;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
 import java.util.Date;
 import java.util.Locale;
 
@@ -109,8 +110,55 @@ public class HarvestTimeUtil {
         log.info("Updated last harvest datestamp for oai target: '{}' with datestamp: '{}'", oaiTargetNameFile, datestamp);
     }
 
-    protected static String getFileNameFromOaiTarget(OaiTargetDto oaiTarget) {        
+    protected static String getFileNameFromOaiTarget(OaiTargetDto oaiTarget) {
         return ServiceConfig.getOaiTimestampFolder() + "/" + oaiTarget.getName() + ".txt";
+    }
+
+    /**
+     * Sets the OAI datestamp of the target after a completed full search ingest.
+     * <p>
+     * The search only returns objects that exist and match the search restrictions now. Deletions, and objects that
+     * stopped matching, before the run are only delivered by the OAI delta import, so an existing datestamp is never
+     * moved forward past them. The datestamp is also kept at least {@code margin} before the run start, so objects the
+     * search index had not caught up with when the run started are fetched by the delta import.
+     *
+     * @param oaiTarget the OAI target.
+     * @param runStart  when the run started; for a resumed run, when the first run started.
+     * @param margin    how far before {@code runStart} the datestamp must be at least.
+     * @return the datestamp the target now has.
+     * @throws InternalServiceException if the existing datestamp cannot be read, or the new one cannot be written.
+     */
+    public static synchronized String lowerDatestampAfterFullIngest(OaiTargetDto oaiTarget, OffsetDateTime runStart,
+                                                                     Duration margin) {
+        return lowerDatestampInFile(getFileNameFromOaiTarget(oaiTarget), runStart, margin);
+    }
+
+    /**
+     * Set the datestamp in a datestamp file to {@code runStart - margin}, or keep the existing one if it is earlier.
+     * See {@link #lowerDatestampAfterFullIngest}.
+     *
+     * @param oaiTargetNameFile the datestamp file; it need not exist.
+     * @param runStart          when the run started.
+     * @param margin            how far before {@code runStart} the datestamp must be at least.
+     * @return the datestamp the file now holds, truncated to seconds.
+     * @throws InternalServiceException if the existing datestamp cannot be read, or the new one cannot be written.
+     */
+    protected static String lowerDatestampInFile(String oaiTargetNameFile, OffsetDateTime runStart, Duration margin) {
+        OffsetDateTime datestamp = runStart.minus(margin).truncatedTo(ChronoUnit.SECONDS);
+        if (Files.exists(Paths.get(oaiTargetNameFile))) {
+            try {
+                OffsetDateTime existing = parseModifiedTimeFromToOffsetDatetime(loadLastHarvestTime(oaiTargetNameFile));
+                if (existing.isBefore(datestamp)) {
+                    datestamp = existing;
+                }
+            } catch (Exception e) {
+                throw new InternalServiceException("Could not read OAI datestamp from file: " + oaiTargetNameFile, e);
+            }
+        }
+        // ISO_INSTANT always writes the seconds, where OffsetDateTime.toString() drops them when they are zero
+        String value = DateTimeFormatter.ISO_INSTANT.format(datestamp);
+        updateDatestampForOaiTarget(oaiTargetNameFile, value);
+        return value;
     }
 
     protected static String getFirstLineFromFile(String fileName) throws IOException {
