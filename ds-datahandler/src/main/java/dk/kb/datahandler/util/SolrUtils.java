@@ -160,60 +160,18 @@ public class SolrUtils {
                          "'{}' documents have been indexed through this request.",
                          records.size(), origin, mTime, documents);
 
-                List<Callable<RecordIndexResult>> tasks = new ArrayList<>(records.size());
-                for (DsRecordMinimalDto record : records) {
-                    final String recordId = record.getId();
-                    tasks.add(Boolean.TRUE.equals(record.getDeleted())
-                            ? () -> deleteSingleRecord(solrUpdateUrl, recordId)
-                            : TokenHolder.withToken(accessToken, () -> indexSingleRecord(presentClient, solrUpdateUrl, recordId)));
+                List<Callable<RecordIndexResult>> tasks = createTasks(records, presentClient, accessToken, solrUpdateUrl);
+                BatchOutcome batch = BatchOutcome.of(records, runBatch(executor, tasks));
+
+                logFailures(origin, batch.failures);
+                failedRecords += batch.failures.size();
+                stopOnFailures(batch.failures, stopOnError, mTime);
+
+                documents += batch.indexed;
+                deletedRecords += batch.deleted;
+                if (batch.lastSolrResponse != null) {
+                    lastSolrResponse = batch.lastSolrResponse;
                 }
-
-                List<Future<RecordIndexResult>> futures = invokeAll(executor, tasks);
-
-                int batchFailures = 0;
-                RecordIndexResult firstFailure = null;
-                RecordIndexResult unauthorized = null;
-                for (int i = 0; i < records.size(); i++) {
-                    RecordIndexResult result = resultOf(futures.get(i));
-                    boolean deleted = Boolean.TRUE.equals(records.get(i).getDeleted());
-
-                    if (result.isSuccess()) {
-                        if (deleted) {
-                            deletedRecords++;
-                        } else {
-                            documents++;
-                        }
-                        lastSolrResponse = result.getSolrResponse();
-                        continue;
-                    }
-
-                    failedRecords++;
-                    batchFailures++;
-                    if (firstFailure == null) {
-                        firstFailure = result;
-                    }
-                    if (unauthorized == null && result.getPresentStatus() == HttpURLConnection.HTTP_UNAUTHORIZED) {
-                        unauthorized = result;
-                    }
-                    log.warn("Failed to index record '{}' from origin '{}'. ds-present status: {}, solr status: {}. Response: {}",
-                            result.getRecordId(), origin, describeStatus(result.getPresentStatus()),
-                            describeStatus(result.getSolrStatus()), result.getExceptionMessage());
-                }
-
-                if (unauthorized != null) {
-                    throw new InternalServiceException("ds-present answered 401 for record '" +
-                            unauthorized.getRecordId() + "'. The access token is invalid or expired. " +
-                            "The batch after mTime " + mTime + " is not committed.");
-                }
-                if (stopOnError && firstFailure != null) {
-                    throw new InternalServiceException(batchFailures + " record(s) failed in the batch after mTime " +
-                            mTime + ". First: record '" + firstFailure.getRecordId() + "', ds-present status " +
-                            describeStatus(firstFailure.getPresentStatus()) + ", solr status " +
-                            describeStatus(firstFailure.getSolrStatus()) +
-                            ". The batch is not committed, as solr.indexingStopOnError is true. " +
-                            "See the log for the responses.");
-                }
-
                 if (lastSolrResponse != null) {
                     updateFinalResponse(lastSolrResponse, finalResponse, documents);
                 }
@@ -278,38 +236,131 @@ public class SolrUtils {
     }
 
     /**
+     * Create one task per record: a delete for records marked as deleted, otherwise an index task that runs
+     * with the given OAuth token.
+     *
+     * @param records       the records in the batch.
+     * @param presentClient client for the remote ds-present.
+     * @param accessToken   OAuth token sent to ds-present. May be null.
+     * @param solrUpdateUrl the solr update handler. Must not carry a commit parameter.
+     * @return the tasks, in the order of the records.
+     */
+    private static List<Callable<RecordIndexResult>> createTasks(
+            List<DsRecordMinimalDto> records, DsPresentClient presentClient, String accessToken, URL solrUpdateUrl) {
+        List<Callable<RecordIndexResult>> tasks = new ArrayList<>(records.size());
+        for (DsRecordMinimalDto record : records) {
+            final String recordId = record.getId();
+            tasks.add(isDeleted(record)
+                    ? () -> deleteSingleRecord(solrUpdateUrl, recordId)
+                    : TokenHolder.withToken(accessToken, () -> indexSingleRecord(presentClient, solrUpdateUrl, recordId)));
+        }
+        return tasks;
+    }
+
+    /**
      * Run every task and wait for all of them to finish.
      *
      * @param executor the pool to run the tasks on.
      * @param tasks    one task per record in the batch.
      * @return the results, in the order of the tasks.
-     * @throws InternalServiceException if the wait was interrupted.
+     * @throws InternalServiceException if the wait was interrupted or a task did not produce a result.
      */
-    private static List<Future<RecordIndexResult>> invokeAll(
+    private static List<RecordIndexResult> runBatch(
             ExecutorService executor, List<Callable<RecordIndexResult>> tasks) {
         try {
-            return executor.invokeAll(tasks);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new InternalServiceException(e);
-        }
-    }
-
-    /**
-     * Read the result of a finished task.
-     *
-     * @param future a task from {@link #invokeAll}.
-     * @return the outcome for the record the task handled.
-     * @throws InternalServiceException if the task did not produce a result.
-     */
-    private static RecordIndexResult resultOf(Future<RecordIndexResult> future) {
-        try {
-            return future.get();
+            List<RecordIndexResult> results = new ArrayList<>(tasks.size());
+            for (Future<RecordIndexResult> future : executor.invokeAll(tasks)) {
+                results.add(future.get());
+            }
+            return results;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new InternalServiceException(e);
         } catch (ExecutionException e) {
             throw new InternalServiceException(e);
+        }
+    }
+
+    /**
+     * Log each failed record with its statuses and the response.
+     *
+     * @param origin   the origin being indexed.
+     * @param failures the failed records in the batch.
+     */
+    private static void logFailures(String origin, List<RecordIndexResult> failures) {
+        for (RecordIndexResult failure : failures) {
+            log.warn("Failed to index record '{}' from origin '{}'. ds-present status: {}, solr status: {}. Response: {}",
+                    failure.getRecordId(), origin, describeStatus(failure.getPresentStatus()),
+                    describeStatus(failure.getSolrStatus()), failure.getExceptionMessage());
+        }
+    }
+
+    /**
+     * Stop the run before the batch is committed: on a 401 from ds-present, or on any failure when
+     * {@code solr.indexingStopOnError} is true.
+     *
+     * @param failures    the failed records in the batch, in record order.
+     * @param stopOnError the value of {@code solr.indexingStopOnError}.
+     * @param mTime       the mTime the batch was fetched after.
+     * @throws InternalServiceException if the run must stop.
+     */
+    private static void stopOnFailures(List<RecordIndexResult> failures, boolean stopOnError, long mTime) {
+        for (RecordIndexResult failure : failures) {
+            if (failure.getPresentStatus() == HttpURLConnection.HTTP_UNAUTHORIZED) {
+                throw new InternalServiceException("ds-present answered 401 for record '" +
+                        failure.getRecordId() + "'. The access token is invalid or expired. " +
+                        "The batch after mTime " + mTime + " is not committed.");
+            }
+        }
+        if (stopOnError && !failures.isEmpty()) {
+            RecordIndexResult first = failures.get(0);
+            throw new InternalServiceException(failures.size() + " record(s) failed in the batch after mTime " +
+                    mTime + ". First: record '" + first.getRecordId() + "', ds-present status " +
+                    describeStatus(first.getPresentStatus()) + ", solr status " +
+                    describeStatus(first.getSolrStatus()) +
+                    ". The batch is not committed, as solr.indexingStopOnError is true. " +
+                    "See the log for the responses.");
+        }
+    }
+
+    /**
+     * @param record a record from ds-storage.
+     * @return true if the record is marked as deleted.
+     */
+    private static boolean isDeleted(DsRecordMinimalDto record) {
+        return Boolean.TRUE.equals(record.getDeleted());
+    }
+
+    /**
+     * The counts and failures for one batch.
+     */
+    private static final class BatchOutcome {
+        private long indexed;
+        private long deleted;
+        private String lastSolrResponse;
+        private final List<RecordIndexResult> failures = new ArrayList<>();
+
+        /**
+         * @param records the records in the batch.
+         * @param results the results, in the order of the records.
+         * @return the outcome of the batch.
+         */
+        static BatchOutcome of(List<DsRecordMinimalDto> records, List<RecordIndexResult> results) {
+            BatchOutcome outcome = new BatchOutcome();
+            for (int i = 0; i < records.size(); i++) {
+                RecordIndexResult result = results.get(i);
+                if (!result.isSuccess()) {
+                    outcome.failures.add(result);
+                    continue;
+                }
+                if (isDeleted(records.get(i))) {
+                    outcome.deleted++;
+                } else {
+                    outcome.indexed++;
+                }
+                outcome.lastSolrResponse = result.getSolrResponse();
+            }
+            return outcome;
         }
     }
 
