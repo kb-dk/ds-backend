@@ -35,10 +35,9 @@ import dk.kb.util.webservice.exception.ServiceException;
  * Current supported:
  * <ul>
  *   <li>Standard Http Request call </li>
- *   <li>Custom ContinuationInputStream</li>
  * </ul>
  * 
- *  Http-requests and continuationStreams requests and inject existing OAuth tokens.   
+ *  Http requests are sent with the existing OAuth token injected.
  */
 public class Service2ServiceRequest {
     private static final Logger log = LoggerFactory.getLogger(Service2ServiceRequest.class);
