@@ -209,6 +209,15 @@ COPY --from=builder /build/bff/target/*.war /usr/local/tomcat/webapps/bff.war
 COPY --from=builder /build/target/otel/opentelemetry-javaagent.jar /opt/otel/opentelemetry-javaagent.jar
 ENV CATALINA_OPTS="-javaagent:/opt/otel/opentelemetry-javaagent.jar"
 
+# OpenTelemetry Collector, which sends Tomcat's access log to Graylog (the Java agent cannot see it),
+# installed with the same script as on the servers. entrypoint.sh starts it.
+COPY conf/otel-collector/install-otelcol.sh conf/otel-collector/tomcat-access-log.yaml /tmp/otelcol/
+RUN bash /tmp/otelcol/install-otelcol.sh install \
+        --home /opt/otelcol \
+        --graylog-url http://graylog:4317 \
+        --tomcat-logs /usr/local/tomcat/logs \
+        --from-beginning
+
 COPY --from=builder /build/conf/bff/local/bff.logback.xml .
 COPY --from=builder /build/conf/bff/local/bff-devel.template.yaml .
 COPY --from=builder /build/conf/bff/local/entrypoint.sh /entrypoint.sh

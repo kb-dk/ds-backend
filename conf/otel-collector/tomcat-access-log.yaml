@@ -1,0 +1,150 @@
+# OpenTelemetry Collector (contrib) config that tails Tomcat's access log files and sends each line
+# as an OpenTelemetry log record to Graylog's OpenTelemetry (gRPC) input.
+#
+# Needs the contrib distribution (otelcol-contrib), which has the filelog receiver and the
+# file_storage extension. Run it next to Tomcat, as the user that can read Tomcat's logs:
+#   TOMCAT_LOGS_DIR=/path/to/tomcat/logs \
+#   OTELCOL_STORAGE_DIR=/path/to/otelcol-storage \
+#   GRAYLOG_OTLP_ENDPOINT=graylog.example.org:4317 \
+#   otelcol-contrib --config tomcat-access-log.yaml
+#
+# Environment variables:
+#   TOMCAT_LOGS_DIR        Tomcat's log directory (the AccessLogValve's "directory")
+#   OTELCOL_STORAGE_DIR    An existing, writable directory; the collector keeps its read position in
+#                          each file here, so a restart neither re-sends nor skips lines
+#   GRAYLOG_OTLP_ENDPOINT  host:port of Graylog's OpenTelemetry (gRPC) input (plaintext, no TLS)
+#   GRAYLOG_OTLP_INSECURE  Optional: "true" (default, plain text) or "false" (TLS)
+#   OTELCOL_START_AT       Optional: "end" (default) or "beginning", where to start reading a file
+#                          the collector has not seen before
+#
+# install-otelcol.sh installs it and sets these from its options (locally inside the bff container).
+#
+# Expects the AccessLogValve's "common" or "combined" pattern (Tomcat's default is "common"):
+#   common:   %h %l %u %t "%r" %s %b
+#   combined: %h %l %u %t "%r" %s %b "%{Referer}i" "%{User-Agent}i"
+# A line in another format is still sent, with the raw line as body but without the parsed fields.
+
+extensions:
+  file_storage:
+    directory: ${env:OTELCOL_STORAGE_DIR}
+    create_directory: true
+
+receivers:
+  filelog/tomcat_access:
+    include:
+      - ${env:TOMCAT_LOGS_DIR}/localhost_access_log*.txt
+    # Where to start in a file not seen before: end (default, only new lines) or beginning (the
+    # whole file). The stored positions take over after that.
+    start_at: ${env:OTELCOL_START_AT:-end}
+    storage: file_storage
+    include_file_name: true
+    operators:
+      # 127.0.0.1 - - [10/Dec/2026:12:34:56 +0100] "GET /ds-storage/v1/record?id=1 HTTP/1.1" 200 1234
+      - type: regex_parser
+        id: access_line
+        regex: '^(?P<client_address>\S+) \S+ (?P<user_name>\S+) \[(?P<time>[^\]]+)\] "(?P<http_request_method>\S+) (?P<url_path>/(?P<webapp>[^/?\s]*)[^?\s]*)(?:\?(?P<url_query>\S*))? (?P<network_protocol>[^"/]+)/(?P<network_protocol_version>[^"]+)" (?P<http_response_status_code>\d{3}) (?P<http_response_body_size>\S+)(?: "(?P<http_request_referer>[^"]*)" "(?P<user_agent_original>[^"]*)")?'
+        on_error: send_quiet
+        timestamp:
+          parse_from: attributes.time
+          layout_type: strptime
+          layout: '%d/%b/%Y:%H:%M:%S %z'
+        severity:
+          parse_from: attributes.http_response_status_code
+          preserve_to: attributes.http_response_status_code
+          # The severity text becomes the level (INFO, WARN, ERROR) instead of the status code.
+          overwrite_text: true
+          mapping:
+            error: 5xx
+            warn: 4xx
+            info: [2xx, 3xx]
+
+      # The webapp (the first path segment, e.g. ds-storage) becomes service.name, so each webapp's
+      # requests land under the same service name as its other logs. "/" (no webapp) becomes ROOT.
+      - type: add
+        if: 'attributes.webapp == ""'
+        field: attributes.webapp
+        value: ROOT
+      - type: move
+        if: 'attributes.webapp != nil'
+        from: attributes.webapp
+        to: resource["service.name"]
+
+      # OpenTelemetry semantic convention names. Missing fields (an unparsed line, or "common"
+      # without Referer and User-Agent) are skipped.
+      - type: remove
+        if: 'attributes.time != nil'
+        field: attributes.time
+      # Tomcat writes "-" for no user and for an empty response body.
+      - type: remove
+        if: 'attributes.user_name == "-"'
+        field: attributes.user_name
+      - type: remove
+        if: 'attributes.http_response_body_size == "-"'
+        field: attributes.http_response_body_size
+      - type: move
+        if: 'attributes.client_address != nil'
+        from: attributes.client_address
+        to: attributes["client.address"]
+      - type: move
+        if: 'attributes.user_name != nil'
+        from: attributes.user_name
+        to: attributes["user.name"]
+      - type: move
+        if: 'attributes.http_request_method != nil'
+        from: attributes.http_request_method
+        to: attributes["http.request.method"]
+      - type: move
+        if: 'attributes.url_path != nil'
+        from: attributes.url_path
+        to: attributes["url.path"]
+      - type: move
+        if: 'attributes.url_query != nil'
+        from: attributes.url_query
+        to: attributes["url.query"]
+      - type: move
+        if: 'attributes.network_protocol != nil'
+        from: attributes.network_protocol
+        to: attributes["network.protocol.name"]
+      - type: move
+        if: 'attributes.network_protocol_version != nil'
+        from: attributes.network_protocol_version
+        to: attributes["network.protocol.version"]
+      - type: move
+        if: 'attributes.http_response_status_code != nil'
+        from: attributes.http_response_status_code
+        to: attributes["http.response.status_code"]
+      - type: move
+        if: 'attributes.http_response_body_size != nil'
+        from: attributes.http_response_body_size
+        to: attributes["http.response.body.size"]
+      - type: move
+        if: 'attributes.http_request_referer != nil'
+        from: attributes.http_request_referer
+        to: attributes["http.request.header.referer"]
+      - type: move
+        if: 'attributes.user_agent_original != nil'
+        from: attributes.user_agent_original
+        to: attributes["user_agent.original"]
+
+      # Marks the records as access log lines, to tell them apart from the webapp's own logs.
+      - type: add
+        field: attributes["log.type"]
+        value: access
+
+processors:
+  batch: {}
+
+exporters:
+  otlp/graylog:
+    endpoint: ${env:GRAYLOG_OTLP_ENDPOINT}
+    tls:
+      # true: plain text (no TLS); false: TLS
+      insecure: ${env:GRAYLOG_OTLP_INSECURE:-true}
+
+service:
+  extensions: [file_storage]
+  pipelines:
+    logs:
+      receivers: [filelog/tomcat_access]
+      processors: [batch]
+      exporters: [otlp/graylog]
