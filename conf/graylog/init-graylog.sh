@@ -16,7 +16,7 @@
 #                The Graylog API user (default: the GRAYLOG_AUTH environment variable, user:password,
 #                else admin:admin). Without :PASSWORD the script asks for the password, which keeps
 #                it out of the shell history and the process list.
-#   Each service is a service name (its OpenTelemetry service.name) whose logs go to the stream,
+#   Each argument is a service name (its OpenTelemetry service.name) that gets its own stream,
 #   e.g. init-graylog.sh bff ds-storage. At least one service is required: without services,
 #   the input is still created, but the script then exits with code 2.
 #
@@ -39,10 +39,8 @@ STREAM_TITLE="${STREAM_TITLE:-ds-backend}"
 OTEL_INPUT_TYPE="org.graylog.inputs.otel.OTelGrpcInput"
 # Field the OpenTelemetry input stores the resource attribute service.name in
 SERVICE_NAME_FIELD="otel_resource_attributes_service_name"
-# Directory with pipeline rules (*.rule files in Graylog's rule language). Default: rules/ next to
 # this script, which is conf/graylog/rules in the repository and /rules in the graylog-init container.
 SCRIPT_DIR="$(cd "$(dirname "${0}")" && pwd)"
-GRAYLOG_RULES_DIR="${GRAYLOG_RULES_DIR:-${SCRIPT_DIR%/}/rules}"
 PIPELINE_TITLE="OpenTelemetry"
 # Template of the pipeline's source, with the placeholders @TITLE@ and @RULES@
 PIPELINE_TEMPLATE="${GRAYLOG_RULES_DIR}/pipeline.template"
