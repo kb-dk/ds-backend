@@ -39,7 +39,7 @@ receivers:
     storage: file_storage
     include_file_name: true
     operators:
-      # 127.0.0.1 - - [10/Dec/2026:12:34:56 +0100] "GET /ds-storage/v1/record?id=1 HTTP/1.1" 200 1234
+      # 127.0.0.1 - - [10/Dec/2026:12:34:56 +0100] "GET /bff/v1/monitor/status?verbose=true HTTP/1.1" 200 1234
       - type: regex_parser
         id: access_line
         regex: '^(?P<client_address>\S+) \S+ (?P<user_name>\S+) \[(?P<time>[^\]]+)\] "(?P<http_request_method>\S+) (?P<url_path>/(?P<webapp>[^/?\s]*)[^?\s]*)(?:\?(?P<url_query>\S*))? (?P<network_protocol>[^"/]+)/(?P<network_protocol_version>[^"]+)" (?P<http_response_status_code>\d{3}) (?P<http_response_body_size>\S+)(?: "(?P<http_request_referer>[^"]*)" "(?P<user_agent_original>[^"]*)")?'
@@ -58,16 +58,20 @@ receivers:
             warn: 4xx
             info: [2xx, 3xx]
 
-      # The webapp (the first path segment, e.g. ds-storage) becomes service.name, so each webapp's
-      # requests land under the same service name as its other logs. "/" (no webapp) becomes ROOT.
+      # service.name is the webapp (the first path segment, e.g. bff) with "-access" appended,
+      # e.g. bff-access, to tell the access log apart from the webapp's own logs ("bff").
+      # "/" (no webapp) becomes ROOT-access.
       - type: add
         if: 'attributes.webapp == ""'
         field: attributes.webapp
         value: ROOT
-      - type: move
+      - type: add
         if: 'attributes.webapp != nil'
-        from: attributes.webapp
-        to: resource["service.name"]
+        field: resource["service.name"]
+        value: EXPR(attributes.webapp + "-access")
+      - type: remove
+        if: 'attributes.webapp != nil'
+        field: attributes.webapp
 
       # OpenTelemetry semantic convention names. Missing fields (an unparsed line, or "common"
       # without Referer and User-Agent) are skipped.
