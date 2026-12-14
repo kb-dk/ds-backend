@@ -3,7 +3,7 @@
 # HEADER
 #================================================================
 #% SYNOPSIS
-#+    ${SCRIPT_NAME} [--graylog-url URL] [--graylog-user USER[:PASSWORD]] [--stream-title TITLE] service [service ...]
+#+    ${SCRIPT_NAME} [--graylog-url URL] [--graylog-user USER[:PASSWORD]] [--stream-title TITLE] [--rules-dir DIR] service [service ...]
 #+    ${SCRIPT_NAME} [-hv]
 #%
 #% DESCRIPTION
@@ -12,7 +12,7 @@
 #%      - one stream (--stream-title, default: ds-backend), shared by all the services: a stream
 #%        rule per service matches its OpenTelemetry service.name (any rule matches), so each
 #%        service keeps its own name
-#%      - a pipeline rule per *.rule file in GRAYLOG_RULES_DIR, all in the pipeline
+#%      - a pipeline rule per *.rule file in the rules directory (--rules-dir), all in the pipeline
 #%        "OpenTelemetry" (built from pipeline.template in that directory), which is connected
 #%        to the stream. Unlike inputs and streams, rules and the pipeline are updated on every
 #%        run, so changes to the rule files take effect.
@@ -37,12 +37,10 @@
 #%                                  out of the shell history and the process list.
 #%    --stream-title TITLE          Title of the stream shared by the services
 #%                                  (default: ds-backend)
+#%    --rules-dir DIR               Directory with the pipeline rules (*.rule files) and
+#%                                  pipeline.template (default: rules/ next to this script)
 #%    -h, --help                    Print this help
 #%    -v, --version                 Print script information
-#%
-#% ENVIRONMENT
-#%    GRAYLOG_RULES_DIR             Directory with the *.rule files and pipeline.template
-#%                                  (default: rules/ next to this script)
 #%
 #% EXAMPLES
 #%    Run once per `docker compose up` by the graylog-init service in docker-graylog.yml, which
@@ -93,12 +91,11 @@ STREAM_TITLE="ds-backend"
 OTEL_INPUT_TYPE="org.graylog.inputs.otel.OTelGrpcInput"
 # Field the OpenTelemetry input stores the resource attribute service.name in
 SERVICE_NAME_FIELD="otel_resource_attributes_service_name"
-# Directory with pipeline rules (*.rule files in Graylog's rule language). Default: rules/ next to
-# this script, which is conf/graylog/rules in the repository and /rules in the graylog-init container.
-GRAYLOG_RULES_DIR="${GRAYLOG_RULES_DIR:-${SCRIPT_DIR%/}/rules}"
+# Directory with pipeline rules (*.rule files in Graylog's rule language); can be overridden with
+# --rules-dir. Default: rules/ next to this script, which is conf/graylog/rules in the repository
+# and /rules in the graylog-init container.
+GRAYLOG_RULES_DIR="${SCRIPT_DIR%/}/rules"
 PIPELINE_TITLE="OpenTelemetry"
-# Template of the pipeline's source, with the placeholders @TITLE@ and @RULES@
-PIPELINE_TEMPLATE="${GRAYLOG_RULES_DIR}/pipeline.template"
 # A newline character, for building multi-line strings. POSIX sh has no escape for it in
 # strings ("\n" stays a backslash and an n), so it is written as a literal line break here once.
 NL='
@@ -279,7 +276,7 @@ apply_pipeline_object() {
   printf '%s\n' "${id}" # return the id of the rule or pipeline
 }
 
-# Applies every *.rule file in GRAYLOG_RULES_DIR and puts the rules in one stage of the pipeline
+# Applies every *.rule file in the rules directory and puts the rules in one stage of the pipeline
 # PIPELINE_TITLE, built from PIPELINE_TEMPLATE.
 # Prints the pipeline's id, or nothing if there are no rules; messages go to stderr.
 apply_pipeline_rules() {
@@ -332,7 +329,7 @@ connect_pipeline_to_stream() {
 # Options come before the service names; the loop stops at the first argument that is not one.
 while [ "${#}" -gt 0 ]; do
   case "${1}" in
-    --graylog-url | --graylog-user | --stream-title)
+    --graylog-url | --graylog-user | --stream-title | --rules-dir)
       if [ "${#}" -lt 2 ]; then
         echo "ERROR: ${1} needs a value." >&2
         usage >&2
@@ -342,6 +339,7 @@ while [ "${#}" -gt 0 ]; do
         --graylog-url) GRAYLOG_URL="${2}" ;;
         --graylog-user) GRAYLOG_AUTH="${2}" ;;
         --stream-title) STREAM_TITLE="${2}" ;;
+        --rules-dir) GRAYLOG_RULES_DIR="${2}" ;;
       esac
       shift 2
       ;;
@@ -355,6 +353,10 @@ while [ "${#}" -gt 0 ]; do
       ;;
     --stream-title=*)
       STREAM_TITLE="${1#--stream-title=}"
+      shift
+      ;;
+    --rules-dir=*)
+      GRAYLOG_RULES_DIR="${1#--rules-dir=}"
       shift
       ;;
     -h | --help)
@@ -382,6 +384,9 @@ done
 
 # Without a trailing slash, so "${GRAYLOG_URL}/api/..." has no double slash
 GRAYLOG_URL="${GRAYLOG_URL%/}"
+GRAYLOG_RULES_DIR="${GRAYLOG_RULES_DIR%/}"
+# Template of the pipeline's source, with the placeholders @TITLE@ and @RULES@
+PIPELINE_TEMPLATE="${GRAYLOG_RULES_DIR}/pipeline.template"
 
 # A user without ":password": ask for the password once (curl would ask on every API call).
 case "${GRAYLOG_AUTH}" in
