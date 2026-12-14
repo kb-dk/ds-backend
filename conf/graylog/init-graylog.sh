@@ -3,7 +3,7 @@
 # HEADER
 #================================================================
 #% SYNOPSIS
-#+    ${SCRIPT_NAME} [--graylog-url URL] [--user USER[:PASSWORD]] [--stream-title TITLE] service [service ...]
+#+    ${SCRIPT_NAME} [--graylog-url URL] [--graylog-user USER[:PASSWORD]] [--stream-title TITLE] service [service ...]
 #+    ${SCRIPT_NAME} [-hv]
 #%
 #% DESCRIPTION
@@ -30,7 +30,8 @@
 #%    --graylog-url URL             Graylog's base URL, e.g. https://graylog.example.org
 #%                                  (default: the GRAYLOG_URL environment variable, else
 #%                                  http://graylog:9000, the Graylog in docker-graylog.yml)
-#%    --user USER[:PASSWORD]        The Graylog API user (default: the GRAYLOG_AUTH environment
+#%    --graylog-user USER[:PASSWORD]
+#%                                  The Graylog API user (default: the GRAYLOG_AUTH environment
 #%                                  variable, user:password, else admin:admin). Without
 #%                                  :PASSWORD the script asks for the password, which keeps it
 #%                                  out of the shell history and the process list.
@@ -50,7 +51,7 @@
 #%    conf/graylog/${SCRIPT_NAME} --graylog-url http://localhost:9000 bff
 #%
 #%    For a remote Graylog (asks for the password):
-#%    conf/graylog/${SCRIPT_NAME} --graylog-url https://graylog.example.org --user admin bff
+#%    conf/graylog/${SCRIPT_NAME} --graylog-url https://graylog.example.org --graylog-user admin bff
 #%
 #================================================================
 #- IMPLEMENTATION
@@ -85,7 +86,7 @@ scriptinfo() { head -"${SCRIPT_HEADSIZE:-99}" "${0}" | grep -e "^#-" | sed -e "s
 
 # Can be overridden with --graylog-url
 GRAYLOG_URL="${GRAYLOG_URL:-http://graylog:9000}"
-# Can be overridden with --user
+# Can be overridden with --graylog-user
 GRAYLOG_AUTH="${GRAYLOG_AUTH:-admin:admin}"
 # Title of the stream that holds the logs of all the services; can be overridden with --stream-title
 STREAM_TITLE="ds-backend"
@@ -331,7 +332,7 @@ connect_pipeline_to_stream() {
 # Options come before the service names; the loop stops at the first argument that is not one.
 while [ "${#}" -gt 0 ]; do
   case "${1}" in
-    --graylog-url | --user | --stream-title)
+    --graylog-url | --graylog-user | --stream-title)
       if [ "${#}" -lt 2 ]; then
         echo "ERROR: ${1} needs a value." >&2
         usage >&2
@@ -339,7 +340,7 @@ while [ "${#}" -gt 0 ]; do
       fi
       case "${1}" in
         --graylog-url) GRAYLOG_URL="${2}" ;;
-        --user) GRAYLOG_AUTH="${2}" ;;
+        --graylog-user) GRAYLOG_AUTH="${2}" ;;
         --stream-title) STREAM_TITLE="${2}" ;;
       esac
       shift 2
@@ -348,8 +349,8 @@ while [ "${#}" -gt 0 ]; do
       GRAYLOG_URL="${1#--graylog-url=}"
       shift
       ;;
-    --user=*)
-      GRAYLOG_AUTH="${1#--user=}"
+    --graylog-user=*)
+      GRAYLOG_AUTH="${1#--graylog-user=}"
       shift
       ;;
     --stream-title=*)
