@@ -118,8 +118,9 @@ services:
     image: ds-graylog-init:latest
     container_name: ds-graylog-init
     entrypoint: [ "sh", "/init-graylog.sh" ]
-    # Services that get their own stream (their OpenTelemetry service.name), one list item per
-    # service, e.g. [ "bff", "ds-storage" ]. Add a service when it starts sending logs to Graylog.
+    # Services whose logs go to the shared "ds-backend" stream (their OpenTelemetry service.name),
+    # one list item per service, e.g. [ "bff", "ds-storage" ]. Add a service when it starts
+    # sending logs to Graylog.
     command: [ "bff" ]
     environment:
       # Graylog's address inside graylog_network (container port, not x-graylog-port)
@@ -128,6 +129,7 @@ services:
       GRAYLOG_AUTH: admin:admin
     volumes:
       - ./conf/graylog/init-graylog.sh:/init-graylog.sh:ro
+      - ./conf/graylog/rules:/rules:ro
     networks:
       - graylog_network
     restart: "no"
