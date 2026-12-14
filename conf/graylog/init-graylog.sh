@@ -3,13 +3,13 @@
 # HEADER
 #================================================================
 #% SYNOPSIS
-#+    ${SCRIPT_NAME} [--graylog-url URL] [--graylog-user USER[:PASSWORD]] [--stream-title TITLE] [--rules-dir DIR] service [service ...]
+#+    ${SCRIPT_NAME} --graylog-url URL --graylog-user USER[:PASSWORD] --stream-title TITLE [--rules-dir DIR] service [service ...]
 #+    ${SCRIPT_NAME} [-hv]
 #%
 #% DESCRIPTION
 #%    Sets up a Graylog server for ds-backend's logs, creating only what does not exist yet:
 #%      - an OpenTelemetry (gRPC) input on port 4317 (plaintext, no TLS)
-#%      - one stream (--stream-title, default: ds-backend), shared by all the services: a stream
+#%      - one stream (--stream-title), shared by all the services: a stream
 #%        rule per service matches its OpenTelemetry service.name (any rule matches), so each
 #%        service keeps its own name
 #%      - a pipeline rule per *.rule file in the rules directory (--rules-dir), all in the pipeline
@@ -27,16 +27,14 @@
 #%                                  exits with code 2.
 #%
 #% OPTIONS
-#%    --graylog-url URL             Graylog's base URL, e.g. https://graylog.example.org
-#%                                  (default: the GRAYLOG_URL environment variable, else
-#%                                  http://graylog:9000, the Graylog in docker-graylog.yml)
+#%    --graylog-url URL             Required: Graylog's base URL, e.g. https://graylog.example.org
+#%                                  (http://graylog:9000 for the Graylog in docker-graylog.yml)
 #%    --graylog-user USER[:PASSWORD]
-#%                                  The Graylog API user (default: the GRAYLOG_AUTH environment
-#%                                  variable, user:password, else admin:admin). Without
-#%                                  :PASSWORD the script asks for the password, which keeps it
-#%                                  out of the shell history and the process list.
-#%    --stream-title TITLE          Title of the stream shared by the services
-#%                                  (default: ds-backend)
+#%                                  Required: the Graylog API user. Without :PASSWORD the script
+#%                                  asks for the password, which keeps it out of the shell
+#%                                  history and the process list.
+#%    --stream-title TITLE          Required: title of the stream shared by the services,
+#%                                  e.g. ds-backend
 #%    --rules-dir DIR               Directory with the pipeline rules (*.rule files) and
 #%                                  pipeline.template (default: rules/ next to this script)
 #%    -h, --help                    Print this help
@@ -46,10 +44,12 @@
 #%    Run once per `docker compose up` by the graylog-init service in docker-graylog.yml, which
 #%    passes the service names in its command. It also runs from a terminal (it needs curl and
 #%    jq), e.g. for the Graylog in docker, from the repository root:
-#%    conf/graylog/${SCRIPT_NAME} --graylog-url http://localhost:9000 bff
+#%    conf/graylog/${SCRIPT_NAME} --graylog-url http://localhost:9000 --graylog-user admin:admin \
+#%        --stream-title ds-backend bff
 #%
 #%    For a remote Graylog (asks for the password):
-#%    conf/graylog/${SCRIPT_NAME} --graylog-url https://graylog.example.org --graylog-user admin bff
+#%    conf/graylog/${SCRIPT_NAME} --graylog-url https://graylog.example.org --graylog-user admin \
+#%        --stream-title ds-backend bff
 #%
 #================================================================
 #- IMPLEMENTATION
@@ -82,12 +82,12 @@ usage() { printf "Usage: "; head -"${SCRIPT_HEADSIZE:-99}" "${0}" | grep -e "^#+
 usagefull() { head -"${SCRIPT_HEADSIZE:-99}" "${0}" | grep -e "^#[%+-]" | sed -e "s/^#[%+-]//g" -e "s/\${SCRIPT_NAME}/${SCRIPT_NAME}/g" ; }
 scriptinfo() { head -"${SCRIPT_HEADSIZE:-99}" "${0}" | grep -e "^#-" | sed -e "s/^#-//g" -e "s/\${SCRIPT_NAME}/${SCRIPT_NAME}/g"; }
 
-# Can be overridden with --graylog-url
-GRAYLOG_URL="${GRAYLOG_URL:-http://graylog:9000}"
-# Can be overridden with --graylog-user
-GRAYLOG_AUTH="${GRAYLOG_AUTH:-admin:admin}"
-# Title of the stream that holds the logs of all the services; can be overridden with --stream-title
-STREAM_TITLE="ds-backend"
+# Set with --graylog-url (required)
+GRAYLOG_URL=""
+# user[:password], set with --graylog-user (required)
+GRAYLOG_AUTH=""
+# Title of the stream that holds the logs of all the services, set with --stream-title (required)
+STREAM_TITLE=""
 OTEL_INPUT_TYPE="org.graylog.inputs.otel.OTelGrpcInput"
 # Field the OpenTelemetry input stores the resource attribute service.name in
 SERVICE_NAME_FIELD="otel_resource_attributes_service_name"
@@ -380,6 +380,14 @@ while [ "${#}" -gt 0 ]; do
       break
       ;;
   esac
+done
+
+for required in "--graylog-url:${GRAYLOG_URL}" "--graylog-user:${GRAYLOG_AUTH}" "--stream-title:${STREAM_TITLE}"; do
+  if [ -z "${required#*:}" ]; then
+    echo "ERROR: ${required%%:*} is required." >&2
+    usage >&2
+    exit 2
+  fi
 done
 
 # Without a trailing slash, so "${GRAYLOG_URL}/api/..." has no double slash
