@@ -1,38 +1,83 @@
 #!/usr/bin/env bash
-# Install and run the OpenTelemetry Collector (contrib) that ships Tomcat's access log to a Graylog
-# OpenTelemetry (OTLP gRPC) input, with the config tomcat-access-log.yaml next to this script.
-# Needs no root, no systemd and no package manager: works on any Linux server and in the bff container.
+#================================================================
+# HEADER
+#================================================================
+#% SYNOPSIS
+#+    ${SCRIPT_NAME} install --graylog-url URL --tomcat-logs DIR [options]
+#+    ${SCRIPT_NAME} start | stop | restart | status [--home DIR]
+#+    ${SCRIPT_NAME} [-hv]
+#%
+#% DESCRIPTION
+#%    Install and run the OpenTelemetry Collector (contrib) that ships Tomcat's access log
+#%    to a Graylog OpenTelemetry (OTLP gRPC) input, with the config tomcat-access-log.yaml
+#%    next to this script. Needs no root, no systemd and no package manager: works on any
+#%    Linux server and in the bff container.
+#%
+#% COMMANDS
+#%    install                       Download otelcol-contrib (skipped if that version is
+#%                                  installed), check its SHA-256 checksum, write the config
+#%                                  and its settings to the install directory, validate them
+#%    start                         Run the collector in the background (pid file and log
+#%                                  file in the install directory)
+#%    stop                          Stop the collector
+#%    restart                       stop, then start
+#%    status                        Exit 0 if the collector is running, 1 if not
+#%
+#% OPTIONS
+#%    --graylog-url URL             install: Graylog OpenTelemetry gRPC input, e.g.
+#%                                  http://graylog:4317 (http:// = plain text, https:// = TLS,
+#%                                  no scheme = plain text; the port defaults to 4317)
+#%    --tomcat-logs DIR             install: Tomcat's log directory. A glob covers several
+#%                                  Tomcats, but quote it: '/opt/services/*/tomcat/logs'
+#%    --otelcol-version VERSION     install: otelcol-contrib version (default: 0.167.0)
+#%    --from-beginning              install: ship existing access log lines too, not only new ones
+#%    --dry-run                     install: download and validate, print the settings,
+#%                                  install nothing
+#%    --home DIR                    Install directory (default: ~/otelcol)
+#%    -h, --help                    Print this help
+#%    -v, --version                 Print script information
+#%
+#% EXAMPLES
+#%    ${SCRIPT_NAME} install --graylog-url http://graylog:4317 --tomcat-logs /usr/local/tomcat/logs
+#%    ~/otelcol/${SCRIPT_NAME} start
+#%
+#%    Without systemd, start it after a reboot with e.g. crontab -e:
+#%    @reboot $HOME/otelcol/${SCRIPT_NAME} start
+#%
+#================================================================
+#- IMPLEMENTATION
+#-    version         ${SCRIPT_NAME} 1.0.0
+#-    author          Martin Løbger
+#-    license         Apache License 2.0
+#-
+#================================================================
+#  HISTORY
+#     2026/12/14 : Martin Løbger : Script creation
 #
-# Usage:
-#   install-otelcol.sh install --graylog-url URL --tomcat-logs DIR [options]
-#   install-otelcol.sh start | stop | restart | status [--home DIR]
+#================================================================
+#  DEBUG OPTION
+#    set -n  # Uncomment to check your syntax, without execution.
+#    set -x  # Uncomment to debug this shell script
 #
-# install: download otelcol-contrib (skipped if that version is installed), check its SHA-256
-# checksum, write the config and its settings to the install directory and validate them.
-#   --graylog-url URL     Graylog OpenTelemetry gRPC input, e.g. http://graylog:4317
-#                         (http:// = plain text, https:// = TLS; no scheme = plain text;
-#                         the port defaults to 4317)
-#   --tomcat-logs DIR     Tomcat's log directory. A glob covers several Tomcats, but quote it:
-#                         --tomcat-logs '/opt/services/*/tomcat/logs'
-#   --version VERSION     otelcol-contrib version (default: 0.167.0)
-#   --from-beginning      Ship existing access log lines too, not only new ones
-#   --dry-run             Download and validate, print the settings, install nothing
-#
-# All commands:
-#   --home DIR            Install directory (default: ~/otelcol)
-#   -h, --help            Show this help
-#
-# start runs the collector in the background (pid file and log file in the install directory);
-# without systemd, start it after a reboot with e.g. crontab -e:
-#   @reboot $HOME/otelcol/install-otelcol.sh start
+#================================================================
+# END_OF_HEADER
+#================================================================
+
 set -euo pipefail
+
+  #== needed variables ==#
+SCRIPT_HEADSIZE=$(head -200 "${0}" | grep -n "^# END_OF_HEADER" | cut -f1 -d:)
+SCRIPT_NAME="$(basename "${0}")"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+
+  #== usage functions ==#
+usage() { printf "Usage: "; head -"${SCRIPT_HEADSIZE:-99}" "${0}" | grep -e "^#+" | sed -e "s/^#+[ ]*//g" -e "s/\${SCRIPT_NAME}/${SCRIPT_NAME}/g" ; }
+usagefull() { head -"${SCRIPT_HEADSIZE:-99}" "${0}" | grep -e "^#[%+-]" | sed -e "s/^#[%+-]//g" -e "s/\${SCRIPT_NAME}/${SCRIPT_NAME}/g" ; }
+scriptinfo() { head -"${SCRIPT_HEADSIZE:-99}" "${0}" | grep -e "^#-" | sed -e "s/^#-//g" -e "s/\${SCRIPT_NAME}/${SCRIPT_NAME}/g"; }
+die() { echo "Error: $*" >&2; exit 1; }
 
 OTELCOL_VERSION="0.167.0"
 RELEASES="https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download"
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-
-usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; }
-die() { echo "Error: $*" >&2; exit 1; }
 
 [[ $# -gt 0 ]] || { usage >&2; exit 2; }
 COMMAND="$1"
@@ -48,11 +93,12 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --graylog-url)    GRAYLOG_URL="${2:-}"; shift 2 ;;
     --tomcat-logs)    TOMCAT_LOGS="${2:-}"; shift 2 ;;
-    --version)        OTELCOL_VERSION="${2#v}"; shift 2 ;;
+    --otelcol-version) OTELCOL_VERSION="${2#v}"; shift 2 ;;
     --from-beginning) START_AT="beginning"; shift ;;
     --dry-run)        DRY_RUN=true; shift ;;
     --home)           HOME_DIR="${2:-}"; shift 2 ;;
-    -h|--help)        usage; exit 0 ;;
+    -h|--help)        usagefull; exit 0 ;;
+    -v|--version)     scriptinfo; exit 0 ;;
     *) usage >&2; die "unknown argument: $1" ;;
   esac
 done
@@ -191,6 +237,7 @@ case "$COMMAND" in
   status)
     if is_running; then echo "otelcol-contrib is running (pid $(cat "$PID_FILE"))."
     else echo "otelcol-contrib is not running."; exit 1; fi ;;
-  -h|--help) usage ;;
+  -h|--help) usagefull ;;
+  -v|--version) scriptinfo ;;
   *) usage >&2; die "unknown command: $COMMAND" ;;
 esac
