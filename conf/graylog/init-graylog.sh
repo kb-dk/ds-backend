@@ -3,13 +3,13 @@
 # HEADER
 #================================================================
 #% SYNOPSIS
-#+    ${SCRIPT_NAME} [--graylog-url URL] [--user USER[:PASSWORD]] service [service ...]
+#+    ${SCRIPT_NAME} [--graylog-url URL] [--user USER[:PASSWORD]] [--stream-title TITLE] service [service ...]
 #+    ${SCRIPT_NAME} [-hv]
 #%
 #% DESCRIPTION
 #%    Sets up a Graylog server for ds-backend's logs, creating only what does not exist yet:
 #%      - an OpenTelemetry (gRPC) input on port 4317 (plaintext, no TLS)
-#%      - one stream, STREAM_TITLE (default: ds-backend), shared by all the services: a stream
+#%      - one stream (--stream-title, default: ds-backend), shared by all the services: a stream
 #%        rule per service matches its OpenTelemetry service.name (any rule matches), so each
 #%        service keeps its own name
 #%      - a pipeline rule per *.rule file in GRAYLOG_RULES_DIR, all in the pipeline
@@ -34,11 +34,12 @@
 #%                                  variable, user:password, else admin:admin). Without
 #%                                  :PASSWORD the script asks for the password, which keeps it
 #%                                  out of the shell history and the process list.
+#%    --stream-title TITLE          Title of the stream shared by the services
+#%                                  (default: ds-backend)
 #%    -h, --help                    Print this help
 #%    -v, --version                 Print script information
 #%
 #% ENVIRONMENT
-#%    STREAM_TITLE                  Title of the shared stream (default: ds-backend)
 #%    GRAYLOG_RULES_DIR             Directory with the *.rule files and pipeline.template
 #%                                  (default: rules/ next to this script)
 #%
@@ -86,8 +87,8 @@ scriptinfo() { head -"${SCRIPT_HEADSIZE:-99}" "${0}" | grep -e "^#-" | sed -e "s
 GRAYLOG_URL="${GRAYLOG_URL:-http://graylog:9000}"
 # Can be overridden with --user
 GRAYLOG_AUTH="${GRAYLOG_AUTH:-admin:admin}"
-# Title of the stream that holds the logs of all the services
-STREAM_TITLE="${STREAM_TITLE:-ds-backend}"
+# Title of the stream that holds the logs of all the services; can be overridden with --stream-title
+STREAM_TITLE="ds-backend"
 OTEL_INPUT_TYPE="org.graylog.inputs.otel.OTelGrpcInput"
 # Field the OpenTelemetry input stores the resource attribute service.name in
 SERVICE_NAME_FIELD="otel_resource_attributes_service_name"
@@ -330,7 +331,7 @@ connect_pipeline_to_stream() {
 # Options come before the service names; the loop stops at the first argument that is not one.
 while [ "${#}" -gt 0 ]; do
   case "${1}" in
-    --graylog-url | --user)
+    --graylog-url | --user | --stream-title)
       if [ "${#}" -lt 2 ]; then
         echo "ERROR: ${1} needs a value." >&2
         usage >&2
@@ -339,6 +340,7 @@ while [ "${#}" -gt 0 ]; do
       case "${1}" in
         --graylog-url) GRAYLOG_URL="${2}" ;;
         --user) GRAYLOG_AUTH="${2}" ;;
+        --stream-title) STREAM_TITLE="${2}" ;;
       esac
       shift 2
       ;;
@@ -348,6 +350,10 @@ while [ "${#}" -gt 0 ]; do
       ;;
     --user=*)
       GRAYLOG_AUTH="${1#--user=}"
+      shift
+      ;;
+    --stream-title=*)
+      STREAM_TITLE="${1#--stream-title=}"
       shift
       ;;
     -h | --help)
