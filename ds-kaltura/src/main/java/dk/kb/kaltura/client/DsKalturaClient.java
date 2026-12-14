@@ -502,7 +502,8 @@ public class DsKalturaClient extends DsKalturaClientBase {
     private int getConversionQueueLength() throws APIException {
         MediaEntryFilter replacementFilter = new MediaEntryFilter();
         replacementFilter.setReplacementStatusIn(EntryReplacementStatus.APPROVED_BUT_NOT_READY.getValue()
-                + "," + EntryReplacementStatus.READY_BUT_NOT_APPROVED.getValue() + "," + EntryReplacementStatus.NOT_READY_AND_NOT_APPROVED);
+                + "," + EntryReplacementStatus.READY_BUT_NOT_APPROVED.getValue() + "," +
+                EntryReplacementStatus.NOT_READY_AND_NOT_APPROVED.getValue());
 
         MediaEntryFilter conversionFilter = new MediaEntryFilter();
         conversionFilter.setStatusIn(EntryStatus.IMPORT.getValue() + "," + EntryStatus.PRECONVERT.getValue());
@@ -510,7 +511,13 @@ public class DsKalturaClient extends DsKalturaClientBase {
         MultiRequestBuilder multiRequestBuilder =
                 MediaService.count(replacementFilter).add(MediaService.count(conversionFilter));
         List<Object> countList = handleRequest(multiRequestBuilder);
-        int sum = countList.stream().mapToInt(x -> (int) x).sum();
+        // A failed sub-request is returned as an APIException in the result list, not thrown.
+        for (Object result : countList) {
+            if (result instanceof APIException) {
+                throw (APIException) result;
+            }
+        }
+        int sum = countList.stream().mapToInt(x -> (Integer) x).sum();
         log.debug("Queue length is : {}", sum);
         return sum;
     }

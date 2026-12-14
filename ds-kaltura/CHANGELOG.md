@@ -7,6 +7,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Conversion queue check before upload failed with `ClassCastException` (`APIException cannot be cast to Integer`): the replacement-status filter sent an enum name instead of its value, and failed multirequest results were cast to `Integer` instead of being rethrown.
+
 ## [9.0.1](https://github.com/kb-dk/ds-backend/releases/tag/v9.0.1) - 2026-11-23
 
 ## [9.0.0](https://github.com/kb-dk/ds-backend/releases/tag/v9.0.0) - 2026-11-13
