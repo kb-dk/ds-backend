@@ -118,16 +118,16 @@ services:
     image: ds-graylog-init:latest
     container_name: ds-graylog-init
     entrypoint: [ "sh", "/init-graylog.sh" ]
-    # Services whose logs go to the shared "ds-backend" stream (their OpenTelemetry service.name),
-    # one list item per service, e.g. [ "bff", "ds-storage" ]. Add a service when it starts
-    # sending logs to Graylog. A service's Tomcat access log, sent by the OpenTelemetry Collector
-    # (conf/otel-collector), has its own service.name, the service's with "-access" appended.
-    command: [ "bff", "bff-access" ]
-    environment:
+    command:
       # Graylog's address inside graylog_network (container port, not x-graylog-port)
-      GRAYLOG_URL: http://graylog:9000
+      - --graylog-url=http://graylog:9000
       # user:password for the Graylog API; the admin password matches GRAYLOG_ROOT_PASSWORD_SHA2
-      GRAYLOG_AUTH: admin:admin
+      - --graylog-user=admin:admin
+      - --stream-title=ds-backend
+      # Services whose logs go to the shared stream (their OpenTelemetry service.name), one list
+      # item per service, e.g. bff and ds-storage. Add a service when it starts sending logs to Graylog.
+      - bff
+      - bff-access
     volumes:
       - ./conf/graylog/init-graylog.sh:/init-graylog.sh:ro
       - ./conf/graylog/rules:/rules:ro
