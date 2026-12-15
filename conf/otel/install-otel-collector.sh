@@ -169,7 +169,7 @@ do_install() {
   fi
 
   {
-    echo "# Written by install-otelcol.sh on $(date -u +%FT%TZ). Re-run install to change it."
+    echo "# Written by ${SCRIPT_NAME} on $(date -u +%FT%TZ). Re-run install to change it."
     printf 'TOMCAT_LOGS_DIR=%q\n' "$TOMCAT_LOGS"
     printf 'GRAYLOG_OTLP_ENDPOINT=%q\n' "$endpoint"
     printf 'GRAYLOG_OTLP_INSECURE=%q\n' "$insecure"
@@ -193,9 +193,9 @@ do_install() {
   install -m 0644 "$SCRIPT_DIR/tomcat-access-log.yaml" "$CONFIG"
   install -m 0644 "$work/otelcol.env" "$SETTINGS"
   # The installed copy runs start/stop/status, wherever the original came from.
-  [[ "$SCRIPT_DIR" -ef "$HOME_DIR" ]] || install -m 0755 "$0" "$HOME_DIR/install-otelcol.sh"
+  [[ "$SCRIPT_DIR" -ef "$HOME_DIR" ]] || install -m 0755 "$0" "$HOME_DIR/${SCRIPT_NAME}"
   echo
-  echo "Done. Start it with: $HOME_DIR/install-otelcol.sh start --home $HOME_DIR"
+  echo "Done. Start it with: $HOME_DIR/${SCRIPT_NAME} start --home $HOME_DIR"
   if is_running; then echo "It is running now: restart it to use the new settings."; fi
 }
 
