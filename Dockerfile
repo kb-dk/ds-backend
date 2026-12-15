@@ -224,6 +224,15 @@ RUN bash /tmp/otel/install-otel-collector.sh install \
         --tomcat-logs /usr/local/tomcat/logs \
         --from-beginning
 
+# OpenTelemetry Collector, which sends Tomcat's access log to Graylog (the Java agent cannot see it),
+# installed with the same script as on the servers. entrypoint.sh starts it.
+COPY conf/otel/install-otel-collector.sh conf/otel/tomcat-access-log.yaml /tmp/otelcol/
+RUN bash /tmp/otelcol/install-otel-collector.sh install \
+        --home /opt/otelcol \
+        --graylog-url http://graylog:4317 \
+        --tomcat-logs /usr/local/tomcat/logs \
+        --from-beginning
+
 # bff's Maven coordinates; entrypoint.sh sends the version as the resource attribute service.version
 COPY --from=builder /build/bff/target/maven-archiver/pom.properties /opt/otel/bff-pom.properties
 
