@@ -19,13 +19,10 @@ import dk.kb.storage.model.v1.SummaryResponseDto;
 import dk.kb.util.webservice.exception.ForbiddenServiceException;
 import dk.kb.storage.model.v1.DsRecordDto;
 
-import dk.kb.storage.model.v1.RecordTypeDto;
 import dk.kb.storage.model.v1.TranscriptionDto;
-import dk.kb.util.webservice.exception.InternalServiceException;
 import dk.kb.util.webservice.exception.NotFoundServiceException;
 import dk.kb.util.webservice.exception.ServiceException;
 import dk.kb.util.Resolver;
-import dk.kb.util.webservice.stream.ContinuationStream;
 import org.apache.commons.io.IOUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -38,9 +35,6 @@ import java.nio.file.Path;
 import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
-import java.util.stream.StreamSupport;
 
 /**
  * Simple storage backed by static files on the file system.
@@ -66,7 +60,7 @@ public class FileStorage implements Storage {
      * Create a file backed Storage.
      * @param id the ID for the storage, used for connecting origins to storages.
      * @param folder the folder containing the files to deliver upon request.
-     * @param extension if defined, {@link #getDSRecords} will only return files with this extension.
+     * @param extension the file extension of the records.
      * @param stripPrefix if true, the ID {@code origin:subid} is reduced to {subid} before lookup.
      * @param whitelist if not null, ID's must pass the whitelist in order to be delivered.
      * @param blacklist if not null, ID's that matches the blacklist are not delivered.
@@ -267,43 +261,6 @@ public class FileStorage implements Storage {
     }
 
     @Override
-    public ContinuationStream<DsRecordDto, Long> getDSRecords(String origin, long mTime, long maxRecords) {
-        // To keep memory usage down we create shallow DsRecordDtos (aka without data) and only
-        // populate them when delivering the next stream element
-
-        // We need 1 extra record to determine hasMore later on
-        final List<DsRecordDto> shallowPlusOne = getShallow(mTime, maxRecords == -1 ? -1 : maxRecords+1);
-        final List<DsRecordDto> shallow = maxRecords == -1 || shallowPlusOne.size() <= maxRecords ?
-                shallowPlusOne :
-                shallowPlusOne.subList(0, (int) maxRecords);
-
-        Iterator<DsRecordDto> iterator = new Iterator<>() {
-            int pos = 0;
-
-            @Override
-            public boolean hasNext() {
-                return pos < shallow.size();
-            }
-
-            @Override
-            public DsRecordDto next() {
-                return populate(shallow.get(pos++));
-            }
-        };
-        Stream<DsRecordDto> records = StreamSupport.stream(((Iterable<DsRecordDto>) () -> iterator).spliterator(), false);
-        Long continuationToken = shallow.isEmpty() ? null : populate(shallow.get(shallow.size()-1)).getmTime();
-        Boolean hasMore = shallowPlusOne.size() == maxRecords+1;
-        return new ContinuationStream<>(records, continuationToken, hasMore);
-    }
-
-    @Override
-    public ContinuationStream<DsRecordDto, Long> getDSRecordsByRecordTypeLocalTree(
-            String origin, RecordTypeDto recordType, long mTime, long maxRecords) {
-        // TODO: Make a proper implementation that checks the type (e.g. make getShallow take a filter)
-        return getDSRecords(origin, mTime, maxRecords);
-    }
-
-    @Override
     public RerunClusterResponseDto getRerunClusterByFileId(UUID fileId) {
         return null;
     }
@@ -311,57 +268,6 @@ public class FileStorage implements Storage {
     @Override
     public SummaryResponseDto getSummaryByFileId(UUID fileId) {
         return null;
-    }
-
-    /**
-     * Get a shallow (not populated with data) list of all the files under {@link #folder}, sorted ascending by mTime.
-     * @param mTime point in time (epoch * 1000) for the records to deliver, exclusive.
-     * @param maxRecords the maximum number of records to deliver. -1 means no limit.
-     * @return a list of records in the folder satisfying the constraints.
-     */
-    @SuppressWarnings("ConstantConditions")
-    private List<DsRecordDto> getShallow(long mTime, long maxRecords) {
-        try (Stream<Path> fileStream = Files.list(folder)) {
-            return fileStream
-                    .filter(path -> path.toString().endsWith(extension))
-                    .filter(path -> isAllowed(path.getFileName().toString()))
-                    .map(Path::toFile)
-                    .filter(f -> mTime / 1000 < f.lastModified())
-                    .map(this::getShallow)
-                    .sorted(Comparator.comparingLong(DsRecordDto::getmTime)) // We know it is always set in getShallow
-                    .limit(maxRecords == -1 ? Long.MAX_VALUE : maxRecords)
-                    .collect(Collectors.toList());
-        } catch (IOException e) {
-            throw new InternalServiceException("Unable to resolve records");
-        }
-    }
-
-    /**
-     * Load the data of the record (the file is folder + id) as UTF-8, assign it to the given shallow record
-     * and return the record.
-     * @param shallow a record with null data.
-     * @return the shallow record populated with data.
-     */
-    private DsRecordDto populate(DsRecordDto shallow) {
-        try {
-            Path path = getPathDirect(shallow.getId());
-            return shallow.data(IOUtils.toString(path.toUri(), StandardCharsets.UTF_8));
-        } catch (IOException e) {
-            throw new InternalServiceException("Unable to populate record '" + shallow.getId() + "' with data");
-        }
-    }
-
-    /**
-     * Represent the file as a shallow record, containing only id (file name), mTime and mTimeHuman.
-     * @param file the file to represent.
-     * @return a shallow representation of the file.
-     */
-    private DsRecordDto getShallow(File file) {
-        return new DsRecordDto()
-                .id(file.getName()) // Only the filename itself
-                .deleted(false)
-                .mTime(file.lastModified()*1000)
-                .mTimeHuman(DATE_FORMAT.format(new Date(file.lastModified())));
     }
 
     @Override

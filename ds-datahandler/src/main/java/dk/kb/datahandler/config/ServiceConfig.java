@@ -99,6 +99,12 @@ public class ServiceConfig {
     private static String dsPresentUrl = null;
     private static int solrBatchSize = 100;
 
+    /** Number of records indexed in parallel within a batch. */
+    private static int solrIndexingThreads;
+
+    /** Whether a record that fails to index stops the run. */
+    private static boolean solrIndexingStopOnError;
+
     private static int oaiRetryTimes = 5;
     private static int oaiRetrySeconds = 600;
 
@@ -194,6 +200,11 @@ public class ServiceConfig {
         solrWriteCollectionUrl = serviceConfig.getValue("solr.update.url", String.class);
         solrQueryUrl = serviceConfig.getValue("solr.queryUrl", String.class);
         solrBatchSize = serviceConfig.getValue("solr.batchSize", Integer.class);
+        solrIndexingThreads = serviceConfig.getValue("solr.indexingThreads", Integer.class);
+        if (solrIndexingThreads < 1) {
+            throw new IllegalStateException("solr.indexingThreads must be at least 1, but was " + solrIndexingThreads);
+        }
+        solrIndexingStopOnError = serviceConfig.getValue("solr.indexingStopOnError", Boolean.class);
         dsPresentUrl = serviceConfig.getValue("present.url", String.class);
 
         // The kaltura.* block below is frequently absent or filled with non-functional placeholder values in the
@@ -228,8 +239,8 @@ public class ServiceConfig {
         transcriptionsCompletedFolder = getOptionalString("transcriptions.completedFolder", null);
 
         log.info("Initialised from config: '{}' with the following values: solrUpdateUrl: '{}', solrQueryUrl: '{}', " +
-                "solrBatchSize: '{}', dsStorageUrl: '{}', dsPresentUrl: '{}', oaiRetryTimes: '{}', oaiRetrySeconds: '{}', transcriptionDropFolder: '{}', transcriptionCompletedFolder: '{}'",
-               configFile, solrUpdateUrl, solrQueryUrl, solrBatchSize, dsStorageUrl, dsPresentUrl, oaiRetryTimes, oaiRetrySeconds, transcriptionsDropFolder
+                "solrBatchSize: '{}', solrIndexingThreads: '{}', solrIndexingStopOnError: '{}', dsStorageUrl: '{}', dsPresentUrl: '{}', oaiRetryTimes: '{}', oaiRetrySeconds: '{}', transcriptionDropFolder: '{}', transcriptionCompletedFolder: '{}'",
+               configFile, solrUpdateUrl, solrQueryUrl, solrBatchSize, solrIndexingThreads, solrIndexingStopOnError, dsStorageUrl, dsPresentUrl, oaiRetryTimes, oaiRetrySeconds, transcriptionsDropFolder
                ,transcriptionsCompletedFolder);
 
         Path folderPath = Paths.get(oaiTimestampFolder);
@@ -395,6 +406,21 @@ public class ServiceConfig {
 
     public static int getSolrBatchSize() {
     	return solrBatchSize;
+    }
+
+    /**
+     * Number of records indexed in parallel within a batch. Mandatory: {@code solr.indexingThreads}.
+     */
+    public static int getSolrIndexingThreads() {
+        return solrIndexingThreads;
+    }
+
+    /**
+     * If true, a record that fails to index stops the run before its batch is committed. If false, it is logged
+     * and skipped. Mandatory: {@code solr.indexingStopOnError}.
+     */
+    public static boolean isSolrIndexingStopOnError() {
+        return solrIndexingStopOnError;
     }
 
     /**

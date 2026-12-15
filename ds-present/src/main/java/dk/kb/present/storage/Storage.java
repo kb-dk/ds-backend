@@ -15,11 +15,9 @@
 package dk.kb.present.storage;
 
 import dk.kb.storage.model.v1.DsRecordDto;
-import dk.kb.storage.model.v1.RecordTypeDto;
 import dk.kb.storage.model.v1.RerunClusterResponseDto;
 import dk.kb.storage.model.v1.SummaryResponseDto;
 import dk.kb.storage.model.v1.TranscriptionDto;
-import dk.kb.util.webservice.stream.ContinuationStream;
 
 import java.util.UUID;
 
@@ -75,18 +73,6 @@ public interface Storage {
      * @return the record with the given ID, if available.
      */
     DsRecordDto getDSRecordTreeLocal(String id);
-
-    /**
-     * Return records in mTime order, where all record.mTimes are > the given mTime.
-     *
-     * @param origin optional (can be null) origin.
-     * @param mTime point in time (epoch * 1000) for the records to deliver, exclusive.
-     * @param maxRecords the maximum number of records to deliver. -1 means no limit.
-     * @return a stream of records after the given mTime.
-     */
-    ContinuationStream<DsRecordDto, Long> getDSRecords(String origin, long mTime, long maxRecords);
-
-    ContinuationStream<DsRecordDto, Long> getDSRecordsByRecordTypeLocalTree(String origin, RecordTypeDto recordType, long mTime, long maxRecords);
 
     /**
      * Return a RerunClusterResponseDto from fileId.

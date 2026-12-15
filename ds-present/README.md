@@ -175,23 +175,12 @@ bin/cloud_ds.sh align
 
 Users of the index (`ds-license` and `ds-discover`) will now use the new index.
 
-### Extract SolrJSONDocuments and index in Solr
+### Index in Solr
 
-With `ds-storage` populated with the sample documents and `ds-present` running, use the 
-[ds-present API](http://localhost:9073/ds-present/api/) to call 
-[/records](http://localhost:9073/ds-present/api/#/ds-present/records) for collection `remote`
-and send them to Solr. 
-
-This can be done from the command line with
-```shell
-curl -s 'http://localhost:9073/ds-present/v1/records?collection=remote&maxRecords=1000&format=SolrJSON' > solrdocs.json
-
-Indekser dem i Solr:
-
-curl -X POST -H 'Content-Type: application/json' 'http://localhost:10007/solr/ds/update' --data-binary @solrdocs.json
-
-curl -X POST -H 'Content-Type: application/json' 'http://localhost:10007/solr/ds/update' --data-binary '{ "commit": {} }'
-```
+Indexing is done by `ds-datahandler`. It fetches record ids from `ds-storage` and retrieves each record from
+`ds-present` in SolrJSON format through
+[/record/{id}](http://localhost:9073/ds-present/api/#/ds-present/getRecord). See the `ds-datahandler` API
+for the `solr/index` endpoint.
 
 ## General setup
 

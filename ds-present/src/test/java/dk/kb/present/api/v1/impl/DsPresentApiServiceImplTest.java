@@ -18,24 +18,20 @@ import dk.kb.license.model.v1.CheckAccessForIdsInputDto;
 import dk.kb.license.model.v1.CheckAccessForIdsOutputDto;
 import dk.kb.license.util.DsLicenseClient;
 import dk.kb.present.PresentFacade;
-import dk.kb.present.PresentFacadeTest;
 import dk.kb.present.config.ServiceConfig;
 import dk.kb.present.model.v1.FormatDto;
 import dk.kb.present.webservice.AccessUtil;
 import dk.kb.util.webservice.exception.ForbiddenServiceException;
-import dk.kb.util.Resolver;
 import dk.kb.util.webservice.exception.NotFoundServiceException;
 import dk.kb.util.webservice.exception.ServiceException;
 
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
 import javax.servlet.http.HttpServletMapping;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
-import javax.ws.rs.core.StreamingOutput;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
@@ -106,35 +102,6 @@ public class DsPresentApiServiceImplTest {
     }
 
     @Test
-    public void testMultiRecordsLicense() throws NoSuchFieldException, ServiceException, IOException {
-        if (Resolver.getPathFromClasspath("internal_test_files") == null){
-            return;
-        }
-        // No local.mods-prefix here. This is an oversight of the file based test-storage
-        final String RECORD_ID1 = "40221e30-1414-11e9-8fb8-00505688346e.xml";
-        final String RECORD_ID2 = "5cc1bea0-71fa-11e2-b31c-0016357f605f.xml";
-        final String RECORD_ID3 = "3956d820-7b7d-11e6-b2b3-0016357f605f.xml";
-
-        // Setup mock license that allow only 3 known records.
-        DsPresentApiServiceImpl presentAPI = getMockedPresentAPI();
-        DsLicenseClient mockedLicenseClient = mock(DsLicenseClient.class);
-        CheckAccessForIdsOutputDto accessResponse = new CheckAccessForIdsOutputDto().accessIds(List.of(
-                RECORD_ID1, RECORD_ID2, RECORD_ID3));
-        doReturn(accessResponse).when(mockedLicenseClient).checkAccessForIds(any(CheckAccessForIdsInputDto.class));
-        AccessUtil.licenseClient = mockedLicenseClient;
-        StreamingOutput records = presentAPI.getRecords("dsfl", 0L, 1000L, FormatDto.MODS);
-        assertEquals(3, PresentFacadeTest.countMETS(records),
-                "3-specific-records-accepting license should return exactly 3 records");
-
-        // Change the mock to not allow any record
-        accessResponse = new CheckAccessForIdsOutputDto().accessIds(Collections.emptyList());
-        doReturn(accessResponse).when(mockedLicenseClient).checkAccessForIds(any(CheckAccessForIdsInputDto.class));
-        StreamingOutput noRecords = presentAPI.getRecords("dsfl", 0L, 1000L, FormatDto.MODS);
-        assertEquals(0, PresentFacadeTest.countMETS(noRecords),
-                "Zero accepting license should return exactly 0 records");
-    }
-
-    @Test
     public void testSingleRecordLicenseAllowAll() throws NoSuchFieldException, ServiceException, IOException {
         final String RECORD_ID = "local.mods:40221e30-1414-11e9-8fb8-00505688346e.xml";
 
@@ -154,38 +121,6 @@ public class DsPresentApiServiceImplTest {
         try {
             assertTrue(presentAPI.getRecord(RECORD_ID, FormatDto.MODS).contains("<mets:mets "),
                     "Extraction with allowall=true should work");
-        } finally {
-            // Clean up for next test
-            AccessUtil.licenseAllowAll = oldAllowall;
-        }
-    }
-
-    @Test
-    @Tag("integration")
-    public void testMultiRecordsLicenseAllowAll() throws NoSuchFieldException, ServiceException, IOException {
-        if (Resolver.getPathFromClasspath("internal_test_files") == null){
-            fail("Missing internal_test_files");
-        }
-        // Setup mock license that allows 1 record
-        final String RECORD_ID1 = "40221e30-1414-11e9-8fb8-00505688346e.xml";
-
-        // Setup mock license that allow only 1 known record.
-        DsPresentApiServiceImpl presentAPI = getMockedPresentAPI();
-        DsLicenseClient mockedLicenseClient = mock(DsLicenseClient.class);
-        CheckAccessForIdsOutputDto accessResponse = new CheckAccessForIdsOutputDto().accessIds(List.of(RECORD_ID1));
-        doReturn(accessResponse).when(mockedLicenseClient).checkAccessForIds(any(CheckAccessForIdsInputDto.class));
-        AccessUtil.licenseClient = mockedLicenseClient;
-        StreamingOutput records = presentAPI.getRecords("dsfl", 0L, 1000L, FormatDto.MODS);
-        assertEquals(1, PresentFacadeTest.countMETS(records),
-                "1-specific-record-accepting license should return exactly 1 records");
-
-        // Set allowall=true and try again
-        boolean oldAllowall = AccessUtil.licenseAllowAll;
-        AccessUtil.licenseAllowAll = true;
-        try {
-            records = presentAPI.getRecords("dsfl", 0L, 1000L, FormatDto.MODS);
-            assertTrue(PresentFacadeTest.countMETS(records) > 1,
-                    "allowall should return more than 1 records");
         } finally {
             // Clean up for next test
             AccessUtil.licenseAllowAll = oldAllowall;

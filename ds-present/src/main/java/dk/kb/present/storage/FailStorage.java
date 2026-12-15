@@ -15,13 +15,11 @@
 package dk.kb.present.storage;
 
 import dk.kb.storage.model.v1.DsRecordDto;
-import dk.kb.storage.model.v1.RecordTypeDto;
 import dk.kb.storage.model.v1.RerunClusterResponseDto;
 import dk.kb.storage.model.v1.SummaryResponseDto;
 import dk.kb.storage.model.v1.TranscriptionDto;
 import dk.kb.util.webservice.exception.NotFoundServiceException;
 import dk.kb.util.webservice.exception.ServiceException;
-import dk.kb.util.webservice.stream.ContinuationStream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -66,16 +64,6 @@ public class FailStorage implements Storage {
     @Override
     public DsRecordDto getDSRecordTreeLocal(String id) {
         throw new NotFoundServiceException("Unable to locate record '" + id + "': " + message);
-    }
-
-    @Override
-    public ContinuationStream<DsRecordDto, Long> getDSRecords(String origin, long mTime, long maxRecords) {
-        throw new NotFoundServiceException("Unable to locate any records after mTime " + mTime);
-    }
-
-    @Override
-    public ContinuationStream<DsRecordDto, Long> getDSRecordsByRecordTypeLocalTree(String origin, RecordTypeDto recordType, long mTime, long maxRecords) {
-        throw new NotFoundServiceException("Unable to locate any records after mTime " + mTime);
     }
 
     @Override

@@ -15,34 +15,22 @@
 package dk.kb.present;
 
 import dk.kb.present.config.OriginConfig;
-import dk.kb.present.config.ServiceConfig;
 import dk.kb.present.model.v1.FormatDto;
 import dk.kb.present.storage.Storage;
-import dk.kb.present.transform.RuntimeTransformerException;
-import dk.kb.util.webservice.stream.ErrorList;
-import dk.kb.util.webservice.stream.ErrorRecord;
 import dk.kb.storage.model.v1.DsRecordDto;
 
 import dk.kb.storage.model.v1.RecordTypeDto;
 import dk.kb.storage.model.v1.TranscriptionDto;
 import dk.kb.util.Timing;
-import dk.kb.util.other.ExtractionUtils;
-import dk.kb.util.webservice.exception.InternalServiceException;
 import dk.kb.util.webservice.exception.InvalidArgumentServiceException;
 import dk.kb.util.webservice.exception.ServiceException;
 
-import dk.kb.util.webservice.stream.ContinuationStream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
-import java.util.function.Function;
-import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 /**
  * An origin encapsulates access to a logical collection ("samling"). It uses the same origins as ds-storage and
@@ -54,8 +42,6 @@ public class DSOrigin {
     // Origin-specific properties
     private static final Logger log = LoggerFactory.getLogger(DSOrigin.class);
     private static final Logger transformationErrorsLog = LoggerFactory.getLogger("dk.kb.transformation.errors");
-
-    private static final int LICENSE_BATCH_SIZE = 500;
 
     /**
      * The ID of the origin, primarily used for debugging and configuration.
@@ -102,11 +88,6 @@ public class DSOrigin {
     private final RecordTypeDto recordRequestType;
 
     /**
-     * If true, single record errors during records-export stops the whole flow. If false, a warning is logged.
-     */
-    private final boolean stopOnError;
-
-    /**
      * Create an origin based on the given conf. The storageHandler is expected to be initialized and should contain
      * the storage specified for the origin.
      *
@@ -125,13 +106,12 @@ public class DSOrigin {
                 .map(viewConf -> new View(viewConf, origin))
                 .collect(Collectors.toMap(view -> view.getId().toLowerCase(Locale.ROOT), view -> view));
 
-        // Note: stopOnError is set at the outer level, not specifically for each origin
-        stopOnError = ServiceConfig.isStopOnErrorEnabled();
         log.info("Created " + this);
     }
 
     /**
      * Retrieve the record with the given id and transform it to the given format before delivery.
+     * A failing SolrJSON transformation is also written to the transformation errors log.
      *
      * @param recordID an ID for a record.
      * @param format the format of the record. See {@link #getViews()} for available formats.
@@ -145,8 +125,17 @@ public class DSOrigin {
         return timing.measure(() -> {
             DsRecordDto record = timing.getChild("retrieve").measure(() ->
                     storage.getDSRecord(recordID));
-            return timing.getChild("transform").measure(() ->
-                    getView(format).apply(record));
+            return timing.getChild("transform").measure(() -> {
+                View view = getView(format);
+                try {
+                    return view.apply(record);
+                } catch (RuntimeException e) {
+                    if (format == FormatDto.SOLRJSON) {
+                        logTransformationError(record, format, e);
+                    }
+                    throw e;
+                }
+            });
         });
     }
 
@@ -177,145 +166,15 @@ public class DSOrigin {
     }
 
     /**
-     * Return a stream of records where the data are transformed to the given format.
-     * Only records of type DELIVERABLEUNIT are returned as these are the main metadata format.
-     * The logic is complicated by the need to check for access to the IDs:
-     * The raw stream of records is split into batches in order to lower the amount of external calls to ds-license.
-     * The {@code flatMap(accessFilter)} processes such a batch (a list of {@code DsRecordDto}s) and flattens the
-     * result to a regular stream of {@code DsRecordDto}s.
+     * Write a failed transformation to the transformation errors log.
      *
-     * @param mTime        point in time (epoch * 1000) for the records to deliver, exclusive.
-     * @param maxRecords   the maximum number of records to deliver. -1 means no limit.
-     * @param format       the format of the record. See {@link #getViews()} for available formats.
-     * @param accessFilter filters which records should be delivered.
-     * @param errorList    if errorList is not null and {@link #stopOnError} is false, then all records failing the transformation are added to this list.
-     * @return a stream of records in the requested format.
-     * @throws ServiceException if anything went wrong during construction of the stream.
+     * @param record the record that could not be transformed.
+     * @param format the format it was transformed to.
+     * @param e      the failure.
      */
-    public ContinuationStream<DsRecordDto, Long> getDSRecords(
-            Long mTime, Long maxRecords, FormatDto format, Function<List<DsRecordDto>, Stream<DsRecordDto>> accessFilter, ErrorList errorList) {
-        View view = getView(format);
-        log.debug("Calling storage.getDSRecordsRecordTypeLocalTree(origin='{}', mTime={}, maxRecords={})",
-                origin, mTime, maxRecords);
-        try {
-            // splitToLists creates new streams so this cannot be a single long stream chain
-            ContinuationStream<DsRecordDto, Long> allRecords =
-                    storage.getDSRecordsByRecordTypeLocalTree(origin, recordRequestType, mTime, maxRecords);
-            Stream<DsRecordDto> filteredRecords =  ExtractionUtils.splitToLists(allRecords, LICENSE_BATCH_SIZE)
-                    // Apply access filter
-                    .flatMap(accessFilter)
-                    // Transform records.
-                    .map(safeView(format, view, stopOnError(), errorList))
-                    .filter(Objects::nonNull);
-
-            return new ContinuationStream<>(filteredRecords, allRecords.getContinuationToken(), allRecords.hasMore(), allRecords.getRecordCount());
-        } catch (Exception e) {
-            log.warn("Exception calling getDSRecords with origin='{}', mTime={}, maxRecords={}, format='{}'",
-                     getId(), mTime, maxRecords, format, e);
-            throw new InternalServiceException(
-                    "Internal exception requesting records from origin '" + getId() + "' in format " + format);
-        }
-    }
-
-    /**
-     * Return a stream of records where the data are transformed to the given format.
-     * Only records of type DELIVERABLEUNIT are returned as these are the main metadata format.
-     * This method does not include failing records as part of the returned stream.
-     * The logic is complicated by the need to check for access to the IDs:
-     * The raw stream of records is split into batches in order to lower the amount of external calls to ds-license.
-     * The {@code flatMap(accessFilter)} processes such a batch (a list of {@code DsRecordDto}s) and flattens the
-     * result to a regular stream of {@code DsRecordDto}s.
-     *
-     * @param mTime        point in time (epoch * 1000) for the records to deliver, exclusive.
-     * @param maxRecords   the maximum number of records to deliver. -1 means no limit.
-     * @param format       the format of the record. See {@link #getViews()} for available formats.
-     * @param accessFilter filters which records should be delivered.
-     * @return a stream of records in the requested format.
-     * @throws ServiceException if anything went wrong during construction of the stream.
-     */
-    public ContinuationStream<DsRecordDto, Long> getDSRecords(
-            Long mTime, Long maxRecords, FormatDto format, Function<List<DsRecordDto>, Stream<DsRecordDto>> accessFilter){
-        return getDSRecords(mTime, maxRecords, format, accessFilter, null);
-    }
-
-    /**
-     * Returns a stream of records with IDs of parent and child records.
-     * All types of records are returned.
-     * The logic is complicated by the need to check for access to the IDs:
-     * The raw stream of records is split into batches in order to lower the amount of external calls to ds-license.
-     * The {@code flatMap(accessFilter)} processes such a batch (a list of {@code DsRecordDto}s) and flattens the
-     * result to a regular stream of {@code DsRecordDto}s.
-     *
-     * @param mTime  starting point in time (epoch * 1000) for the records to deliver, exclusive.
-     * @param maxRecords the maximum number of records to deliver. -1 means no limit.
-     * @param format the format of the record. See {@link #getViews()} for available formats.
-     * @param accessFilter filters which records should be delivered.
-     * @return a stream of records in the requested format.
-     * @throws ServiceException if anything went wrong during construction of the stream.
-     */
-    public ContinuationStream<DsRecordDto, Long> getDSRecordsAll(
-            Long mTime, Long maxRecords, FormatDto format, Function<List<DsRecordDto>, Stream<DsRecordDto>> accessFilter) {
-        View view = getView(format);
-        log.debug("Extracting with the following view: '{}'", view);
-        log.debug("Calling storage.getDSRecords(origin='{}', mTime={}, maxRecords={})",
-                origin, mTime, maxRecords);
-        try {
-            ContinuationStream<DsRecordDto, Long> allRecords = storage.getDSRecords(origin, mTime, maxRecords);
-            Stream<DsRecordDto> filteredRecords = ExtractionUtils.splitToLists(allRecords, LICENSE_BATCH_SIZE)
-                    // Apply license filter
-                    .flatMap(accessFilter)
-                    // Transform records. No errorList is provided.
-                    .map(safeView(format, view, stopOnError(), null))
-                    .filter(Objects::nonNull);
-
-            return new ContinuationStream<>(filteredRecords, allRecords.getContinuationToken(), allRecords.hasMore());
-        } catch (Exception e) {
-            log.warn("Exception calling getDSRecordsAll with origin='{}', mTime={}, maxRecords={}, format='{}'",
-                    getId(), mTime, maxRecords, format, e);
-            throw new InternalServiceException(
-                    "Internal exception requesting records from origin '" + getId() + "' in format " + format);
-        }
-    }
-
-    /**
-     * Applies the given view to record.
-     *
-     * @param format which the transformation is transforming to.
-     * @param view to apply to record.
-     * @param stopOnError representing how the program should handle errors. If true, then the program stops, otherwise it continues and handles errors based on the presence of
-     *                    an errorList.
-     * @param errorList if not null, all failing records are added to the list.
-     * @return a transformed record, transformed with input view.
-     */
-    private static UnaryOperator<DsRecordDto> safeView(FormatDto format, View view, boolean stopOnError, ErrorList errorList) {
-        return record -> {
-            try {
-                record.data(view.apply(record));
-                return record;
-            } catch (Exception e) {
-                transformationErrorsLog.error("An error occurred when transforming record with ID: '{}' to format '{}'. Error is caused by: '{}'.", record.getId(), format,
-                        e.toString());
-                if (stopOnError) {
-                    // Execution stops because stopOnError = true (This can be set)
-                    log.error("A transformation error has occurred. Execution of program has stopped as stopOnError=true. See transformations log for further debugging.");
-                    throw new RuntimeTransformerException(
-                            "Exception transforming record '" + record.getId() + "' to format '" + format + "'. The following exception was thrown: '" + e + "'.");
-                } else if (errorList != null) {
-                    // Program keeps running, and returns failed records at the end of the response.
-                    ErrorRecord failedRecord = new ErrorRecord(record.getId(), e.getMessage());
-                    errorList.addErrorToList(failedRecord);
-
-                    log.debug("Added record with id: '{}' to failed list, which gets returned with transformed records.", record.getId());
-                    // Return null to not include the error record in the middle of the stream
-                    return null;
-                } else {
-                    // No errorList has been provided. Program continues to run, failed records are not appended to the result.
-                    log.warn("A transformation error has occurred. Execution of program continues as stopOnError=false. See transformations log for further debugging.");
-                    // Return null to not include the error record in the middle of the stream
-                    return null;
-                }
-            }
-        };
+    private static void logTransformationError(DsRecordDto record, FormatDto format, Exception e) {
+        transformationErrorsLog.error("An error occurred when transforming record with ID: '{}' to format '{}'. Error is caused by: '{}'.", record.getId(), format,
+                e.toString());
     }
 
     /**
@@ -377,13 +236,6 @@ public class DSOrigin {
         return views.containsKey(view.toLowerCase(Locale.ROOT));
     }
 
-    /**
-     * If true, single record errors during records-export stops the whole flow. If false, a warning is logged.
-     */
-    public boolean stopOnError() {
-        return stopOnError;
-    }
-
     @Override
     public String toString() {
         return "DSOrigin(" +
@@ -394,7 +246,6 @@ public class DSOrigin {
                ", origin=" + origin +
                ", recordtype= " + recordRequestType +
                ", views=" + views +
-               ", stopOnError=" + stopOnError +
                ')';
     }
 }

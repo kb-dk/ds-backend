@@ -20,14 +20,11 @@ import dk.kb.storage.model.v1.RerunClusterResponseDto;
 import dk.kb.storage.model.v1.SummaryResponseDto;
 import dk.kb.storage.model.v1.TranscriptionDto;
 import dk.kb.storage.util.DsStorageClient;
-import dk.kb.util.webservice.exception.InternalServiceException;
 import dk.kb.util.webservice.exception.NotFoundServiceException;
 import dk.kb.util.webservice.exception.ServiceException;
-import dk.kb.util.webservice.stream.ContinuationStream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.Locale;
 import java.util.UUID;
 
 /**
@@ -52,10 +49,9 @@ public class DSStorage implements Storage {
      * Create a Storage connection to a ds-storage server.
      *
      * @param id the ID for the storage, used for connecting origins to storages.
-     * @param origin the origin used for requests to {@link DsStorageApi#getRecordsModifiedAfter(String, RecordTypeDto, Long, Long)}.
+     * @param origin the origin of the records in ds-storage.
      * @param storageUrl The full url to the service. Example: http://localhost:9072/ds-storage/v1/
-     * @param batchCount the number of records to request in one call when paging using
-     *                   {@link DsStorageApi#getRecordsModifiedAfter(String, RecordTypeDto, Long, Long)}.
+     * @param batchCount the number of records to request in one call.
      * @param isDefault if true, this is the default storage for origins.
      */
     @SuppressWarnings("JavadocLinkAsPlainText")
@@ -131,22 +127,6 @@ public class DSStorage implements Storage {
         }
     }
 
-    @Override
-    public ContinuationStream<DsRecordDto, Long> getDSRecords(final String origin, long mTime, long maxRecords) {
-        log.debug("getDSRecords(origin='{}', mTime={}, maxRecords={}) called", origin, mTime, maxRecords);
-
-        return getDsRecordDtoStream(mTime, maxRecords, origin, null);
-    }
-
-    @Override
-    public ContinuationStream<DsRecordDto, Long> getDSRecordsByRecordTypeLocalTree(String origin, RecordTypeDto recordType,
-                                                                 long mTime, long maxRecords) {
-        log.debug("getDSRecordsByRecordTypeLocalTree(origin='{}', recordType={}, mTime={}, maxRecords={}) called",
-                origin, recordType, mTime, maxRecords);
-
-        return getDsRecordDtoStream(mTime, maxRecords, origin, recordType);
-    }
-
     /**
      * Return a RerunClusterResponseDto from fileId.
      *
@@ -188,29 +168,6 @@ public class DSStorage implements Storage {
                 "Failed calling ds-storage when trying to retrieve summaryResponseDto with fileId: '{}'. URL: '{}'. Exception: ",
                 fileId, storageUrl, e);
             throw e;
-        }
-    }
-
-    private ContinuationStream<DsRecordDto, Long> getDsRecordDtoStream(
-            long mTime, long maxRecords, String origin, RecordTypeDto recordType) {
-        String finalOrigin = origin == null ? this.origin : origin;
-        if (isEmpty(finalOrigin)) {
-            throw new InternalServiceException(
-                    "origin not defined for DSStorage '" + getID() + "'. Only single record lookups are possible");
-        }
-
-        try {
-            return recordType == null ?
-                    storageClient.getRecordsModifiedAfterStream(finalOrigin, mTime, maxRecords) :
-                    storageClient.getRecordsByRecordTypeModifiedAfterLocalTreeStream(finalOrigin, recordType, mTime, maxRecords);
-        } catch (Exception e) {
-            String message = String.format(
-                    Locale.ROOT,
-                    "Exception requesting records from remote storage for " +
-                            "origin='%s', mTime=%d, maxRecords=%d, recordType='%s')",
-                    finalOrigin, mTime, maxRecords, recordType);
-            log.warn(message, e);
-            throw new InternalServiceException(message, e);
         }
     }
 

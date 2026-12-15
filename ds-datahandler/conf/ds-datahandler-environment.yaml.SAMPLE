@@ -47,6 +47,11 @@ solr:
     url: http://localhost:10011/solr/ds-write
   queryUrl: http://localhost:10011/solr/ds
   batchSize: 500
+  # Number of records indexed in parallel within a batch.
+  indexingThreads: 10
+  # If true, a record that fails to index stops the run before its batch is committed.
+  # If false, the record is logged and skipped, and the job is marked FAILED when the run ends.
+  indexingStopOnError: true
 
 # The ds-present server used for xslt.
 # URL should point to stage/production ds-present

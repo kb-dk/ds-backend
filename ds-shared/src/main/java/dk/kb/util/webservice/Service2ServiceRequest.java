@@ -35,10 +35,9 @@ import dk.kb.util.webservice.exception.ServiceException;
  * Current supported:
  * <ul>
  *   <li>Standard Http Request call </li>
- *   <li>Custom ContinuationInputStream</li>
  * </ul>
  * 
- *  Http-requests and continuationStreams requests and inject existing OAuth tokens.   
+ *  Http requests are sent with the existing OAuth token injected.
  */
 public class Service2ServiceRequest {
     private static final Logger log = LoggerFactory.getLogger(Service2ServiceRequest.class);
@@ -198,7 +197,7 @@ public class Service2ServiceRequest {
      */
      private static HttpURLConnection getHttpURLConnection(URI uri, String httpMethod, Map<String, String> requestHeaders, Object postJsonDto) throws IOException {
          //Do not log requestHeader since this would expose a valid OAuth token in the log file.
-         log.debug("Opening streaming connection to '{}' with, method={}, headers={}", uri, httpMethod,requestHeaders);
+         log.debug("Opening connection to '{}' with, method={}, headers={}", uri, httpMethod,requestHeaders);
          HttpURLConnection con = (HttpURLConnection) uri.toURL().openConnection();
          con.setRequestMethod(httpMethod);               
          con.setInstanceFollowRedirects(true);
@@ -228,12 +227,14 @@ public class Service2ServiceRequest {
       * Will return  the oauth token that has been set by the OAuth Interceptor in webservice call. 
       * Return null if no message what set. This will happen in unittests etc. that has not set it implicit
       * 
+      * Without a CXF message, e.g. on a worker thread, the token from {@link TokenHolder} is returned.
+      * 
       * @return token if any was set  by intercepter. Else return null.
       */
      public static String getOAuth2Token() {
          Message m = JAXRSUtils.getCurrentMessage();
          if (m==null) { //Happens in unittest etc, since no interceptor was activated on webservice call.
-             return null;             
+             return TokenHolder.get();
          }
          
          return (String) m.get(OAuthConstants.ACCESS_TOKEN_STRING); 
@@ -245,14 +246,19 @@ public class Service2ServiceRequest {
       * 
       */
      private static ServiceException mapServiceException(int statusCode, String message) {
-         switch (statusCode) {                      
-         case 400:            
-            return new InvalidArgumentServiceException(message);
+         ServiceException exception;
+         switch (statusCode) {
+         case 400:
+             exception = new InvalidArgumentServiceException(message);
+             break;
          case 404:
-             return new NotFoundServiceException(message);
-        default:
-            return new InternalServiceException(message);
-        }         
+             exception = new NotFoundServiceException(message);
+             break;
+         default:
+             exception = new InternalServiceException(message);
+         }
+         exception.setRemoteStatus(statusCode);
+         return exception;
      }
 
     private static String readErrorBody(HttpURLConnection con) {

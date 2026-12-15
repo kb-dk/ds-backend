@@ -10,6 +10,8 @@ import java.util.HashMap;
  * Original response header from solr. Received when performing a POST of documents to be indexed into the backing solr.
  */
 public class SolrResponseHeader {
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
     private Integer rf;
     private Integer status;
     private Long qTime;
@@ -29,7 +31,7 @@ public class SolrResponseHeader {
     public SolrResponseHeader(String solrResponseHeader) {
         HashMap<String,Integer> responseHeader;
         try {
-            responseHeader = (HashMap<String, Integer>) new ObjectMapper().readValue(solrResponseHeader, HashMap.class).get("responseHeader");
+            responseHeader = (HashMap<String, Integer>) MAPPER.readValue(solrResponseHeader, HashMap.class).get("responseHeader");
         } catch (JsonProcessingException e) {
             throw new InternalServiceException("An error occurred when creating the Solr response header.");
         }
