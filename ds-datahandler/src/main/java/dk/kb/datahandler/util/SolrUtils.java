@@ -138,7 +138,6 @@ public class SolrUtils {
         long documents = 0L;
         long deletedRecords = 0L;
         long failedRecords = 0L;
-        String lastSolrResponse = null;
 
         SolrIndexResponse finalResponse = new SolrIndexResponse();
         finalResponse.setAllDocumentsIndexed(0L);
@@ -168,11 +167,10 @@ public class SolrUtils {
 
                 documents += batch.indexed;
                 deletedRecords += batch.deleted;
+                finalResponse.setAllDocumentsIndexed(documents);
+                finalResponse.incrementCombinedQTime(batch.qTime);
                 if (batch.lastSolrResponse != null) {
-                    lastSolrResponse = batch.lastSolrResponse;
-                }
-                if (lastSolrResponse != null) {
-                    updateFinalResponse(lastSolrResponse, finalResponse, documents);
+                    finalResponse.setLastSolrResponseHeader(new SolrResponseHeader(batch.lastSolrResponse));
                 }
 
                 commitSolr(solrCommitUrl);
@@ -322,13 +320,14 @@ public class SolrUtils {
     }
 
     /**
-     * The counts and failures for one batch.
+     * The counts, failures and summed solr QTime for one batch.
      */
-    private static final class BatchOutcome {
-        private long indexed;
-        private long deleted;
-        private String lastSolrResponse;
-        private final List<RecordIndexResult> failures = new ArrayList<>();
+    static final class BatchOutcome {
+        long indexed;
+        long deleted;
+        long qTime;
+        String lastSolrResponse;
+        final List<RecordIndexResult> failures = new ArrayList<>();
 
         /**
          * @param records the records in the batch.
@@ -348,6 +347,7 @@ public class SolrUtils {
                 } else {
                     outcome.indexed++;
                 }
+                outcome.qTime += new SolrResponseHeader(result.getSolrResponse()).getqTime();
                 outcome.lastSolrResponse = result.getSolrResponse();
             }
             return outcome;
