@@ -12,7 +12,7 @@ case "${OTEL_RESOURCE_ATTRIBUTES}" in
 esac
 
 # Start the OpenTelemetry Collector that sends the access log to Graylog
-/opt/otelcol/install-otel-collector.sh start --home /opt/otelcol
+/opt/otelcol/otel-collector.sh start --home /opt/otelcol
 
 # Start Tomcat
 exec "$@"

@@ -75,8 +75,10 @@ die() { echo "Error: $*" >&2; exit 1; }
 
 JAVAAGENT_VERSION="2.33.1"
 MAVEN_CENTRAL="https://repo1.maven.org/maven2/io/opentelemetry/javaagent/opentelemetry-javaagent"
-# The line added to setenv.sh; also how uninstall finds it
-SETENV_LINE='. "$CATALINA_BASE/bin/setenv-otel.sh" # OpenTelemetry Java agent, added by install-otel-javaagent.sh'
+# The line added to setenv.sh. install and uninstall find it by SETENV_MATCH, without the comment,
+# so lines added by an earlier version of this script (named install-otel-javaagent.sh) count too.
+SETENV_MATCH='. "$CATALINA_BASE/bin/setenv-otel.sh"'
+SETENV_LINE="$SETENV_MATCH # OpenTelemetry Java agent, added by otel-javaagent.sh"
 
 [[ $# -gt 0 ]] || { usage >&2; exit 2; }
 COMMAND="$1"
@@ -182,7 +184,7 @@ do_install() {
     printf '#!/bin/sh\n' > "$SETENV"
     chmod 0755 "$SETENV"
   fi
-  grep -qF "$SETENV_LINE" "$SETENV" || echo "$SETENV_LINE" >> "$SETENV"
+  grep -qF "$SETENV_MATCH" "$SETENV" || echo "$SETENV_LINE" >> "$SETENV"
 
   echo
   echo "Done. Restart Tomcat to attach the agent: service.name=$SERVICE_NAME, logs to $endpoint."
@@ -190,8 +192,8 @@ do_install() {
 
 do_uninstall() {
   check_catalina_base
-  if [[ -f "$SETENV" ]] && grep -qF "$SETENV_LINE" "$SETENV"; then
-    grep -vF "$SETENV_LINE" "$SETENV" > "$SETENV.tmp" || true
+  if [[ -f "$SETENV" ]] && grep -qF "$SETENV_MATCH" "$SETENV"; then
+    grep -vF "$SETENV_MATCH" "$SETENV" > "$SETENV.tmp" || true
     cat "$SETENV.tmp" > "$SETENV"
     rm -f "$SETENV.tmp"
   fi
