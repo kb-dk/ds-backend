@@ -11,5 +11,8 @@ case "${OTEL_RESOURCE_ATTRIBUTES}" in
     *) export OTEL_RESOURCE_ATTRIBUTES="${OTEL_RESOURCE_ATTRIBUTES:+${OTEL_RESOURCE_ATTRIBUTES},}service.version=${version}" ;;
 esac
 
+# Start the OpenTelemetry Collector that sends the access log to Graylog
+/opt/otelcol/install-otel-collector.sh start --home /opt/otelcol
+
 # Start Tomcat
 exec "$@"
