@@ -205,9 +205,15 @@ WORKDIR /usr/local/tomcat/conf/bff-configs
 # Copy files
 COPY --from=builder /build/bff/target/*.war /usr/local/tomcat/webapps/bff.war
 
-# OpenTelemetry Java agent (downloaded by the root pom.xml), attached to the JVM at startup
-COPY --from=builder /build/target/otel/opentelemetry-javaagent.jar /opt/otel/opentelemetry-javaagent.jar
-ENV CATALINA_OPTS="-javaagent:/opt/otel/opentelemetry-javaagent.jar"
+# OpenTelemetry Java agent, installed with the same script as on the servers and attached through
+# Tomcat's bin/setenv.sh. The OTEL_* variables of the bff service in docker-compose.yml win.
+COPY conf/otel/install-otel-javaagent.sh /tmp/otel/
+RUN bash /tmp/otel/install-otel-javaagent.sh install \
+        --home /opt/otel \
+        --catalina-base /usr/local/tomcat \
+        --graylog-url http://graylog:4317 \
+        --service-name bff \
+        --environment local
 
 # OpenTelemetry Collector, which sends Tomcat's access log to Graylog (the Java agent cannot see it),
 # installed with the same script as on the servers. entrypoint.sh starts it.
