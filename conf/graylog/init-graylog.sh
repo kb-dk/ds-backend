@@ -3,13 +3,13 @@
 # HEADER
 #================================================================
 #% SYNOPSIS
-#+    ${SCRIPT_NAME} --graylog-url URL --graylog-user USER[:PASSWORD] --stream-title TITLE [--rules-dir DIR] service [service ...]
+#+    ${SCRIPT_NAME} --graylog-url URL --graylog-user USER[:PASSWORD] --graylog-stream TITLE [--rules-dir DIR] service [service ...]
 #+    ${SCRIPT_NAME} [-hv]
 #%
 #% DESCRIPTION
 #%    Sets up a Graylog server for ds-backend's logs, creating only what does not exist yet:
 #%      - an OpenTelemetry (gRPC) input on port 4317 (plaintext, no TLS)
-#%      - one stream (--stream-title), shared by all the services: a stream
+#%      - one stream (--graylog-stream), shared by all the services: a stream
 #%        rule per service matches its OpenTelemetry service.name (any rule matches), so each
 #%        service keeps its own name
 #%      - a pipeline rule per *.rule file in the rules directory (--rules-dir), all in the pipeline
@@ -33,7 +33,7 @@
 #%                                  Required: the Graylog API user. Without :PASSWORD the script
 #%                                  asks for the password, which keeps it out of the shell
 #%                                  history and the process list.
-#%    --stream-title TITLE          Required: title of the stream shared by the services,
+#%    --graylog-stream TITLE        Required: title of the stream shared by the services,
 #%                                  e.g. ds-backend
 #%    --rules-dir DIR               Directory with the pipeline rules (*.rule files) and
 #%                                  pipeline.template (default: rules/ next to this script)
@@ -45,11 +45,11 @@
 #%    passes the service names in its command. It also runs from a terminal (it needs curl and
 #%    jq), e.g. for the Graylog in docker, from the repository root:
 #%    conf/graylog/${SCRIPT_NAME} --graylog-url http://localhost:9000 --graylog-user admin:admin \
-#%        --stream-title ds-backend bff
+#%        --graylog-stream ds-backend bff
 #%
 #%    For a remote Graylog (asks for the password):
 #%    conf/graylog/${SCRIPT_NAME} --graylog-url https://graylog.example.org --graylog-user admin \
-#%        --stream-title ds-backend bff
+#%        --graylog-stream ds-backend bff
 #%
 #================================================================
 #- IMPLEMENTATION
@@ -86,8 +86,8 @@ scriptinfo() { head -"${SCRIPT_HEADSIZE:-99}" "${0}" | grep -e "^#-" | sed -e "s
 GRAYLOG_URL=""
 # user[:password], set with --graylog-user (required)
 GRAYLOG_AUTH=""
-# Title of the stream that holds the logs of all the services, set with --stream-title (required)
-STREAM_TITLE=""
+# Title of the stream that holds the logs of all the services, set with --graylog-stream (required)
+GRAYLOG_STREAM=""
 OTEL_INPUT_TYPE="org.graylog.inputs.otel.OTelGrpcInput"
 # Field the OpenTelemetry input stores the resource attribute service.name in
 SERVICE_NAME_FIELD="otel_resource_attributes_service_name"
@@ -231,11 +231,11 @@ add_service_rule() {
   rule_id="$(printf '%s' "${rules}" | jq --raw-output --arg field "${SERVICE_NAME_FIELD}" --arg value "${service}" \
     'first(.stream_rules[] | select(.field == $field and .type == 1 and .value == $value and (.inverted | not)) | .id) // empty')"
   if [ -n "${rule_id}" ]; then
-    echo "Stream '${STREAM_TITLE}' already has a rule for '${service}' (${rule_id})."
+    echo "Stream '${GRAYLOG_STREAM}' already has a rule for '${service}' (${rule_id})."
     return
   fi
 
-  echo "Adding a rule for '${service}' (${SERVICE_NAME_FIELD} = ${service}) to the stream '${STREAM_TITLE}' ..."
+  echo "Adding a rule for '${service}' (${SERVICE_NAME_FIELD} = ${service}) to the stream '${GRAYLOG_STREAM}' ..."
   rule_data='{
     "field": "'"${SERVICE_NAME_FIELD}"'",
     "type": 1,
@@ -244,7 +244,7 @@ add_service_rule() {
     "description": "Logs from the '"${service}"' service"
   }'
   if ! response="$(api --fail-with-body --request POST --header 'Content-Type: application/json' "${rules_url}" --data "${rule_data}")"; then
-    echo "ERROR: Adding the rule for '${service}' to the stream '${STREAM_TITLE}' failed: ${response}" >&2
+    echo "ERROR: Adding the rule for '${service}' to the stream '${GRAYLOG_STREAM}' failed: ${response}" >&2
     exit 1
   fi
 }
@@ -319,9 +319,9 @@ connect_pipeline_to_stream() {
     "pipeline_ids": ["'"${pipeline_id}"'"]
   }'
 
-  echo "Connecting pipeline '${PIPELINE_TITLE}' to the stream '${STREAM_TITLE}' ..."
+  echo "Connecting pipeline '${PIPELINE_TITLE}' to the stream '${GRAYLOG_STREAM}' ..."
   if ! response="$(api --fail-with-body --request POST --header 'Content-Type: application/json' "${GRAYLOG_URL}/api/system/pipelines/connections/to_stream" --data "${connection_data}")"; then
-    echo "ERROR: Connecting pipeline '${PIPELINE_TITLE}' to the stream '${STREAM_TITLE}' failed: ${response}" >&2
+    echo "ERROR: Connecting pipeline '${PIPELINE_TITLE}' to the stream '${GRAYLOG_STREAM}' failed: ${response}" >&2
     exit 1
   fi
 }
@@ -329,7 +329,7 @@ connect_pipeline_to_stream() {
 # Options come before the service names; the loop stops at the first argument that is not one.
 while [ "${#}" -gt 0 ]; do
   case "${1}" in
-    --graylog-url | --graylog-user | --stream-title | --rules-dir)
+    --graylog-url | --graylog-user | --graylog-stream | --rules-dir)
       if [ "${#}" -lt 2 ]; then
         echo "ERROR: ${1} needs a value." >&2
         usage >&2
@@ -338,7 +338,7 @@ while [ "${#}" -gt 0 ]; do
       case "${1}" in
         --graylog-url) GRAYLOG_URL="${2}" ;;
         --graylog-user) GRAYLOG_AUTH="${2}" ;;
-        --stream-title) STREAM_TITLE="${2}" ;;
+        --graylog-stream) GRAYLOG_STREAM="${2}" ;;
         --rules-dir) GRAYLOG_RULES_DIR="${2}" ;;
       esac
       shift 2
@@ -351,8 +351,8 @@ while [ "${#}" -gt 0 ]; do
       GRAYLOG_AUTH="${1#--graylog-user=}"
       shift
       ;;
-    --stream-title=*)
-      STREAM_TITLE="${1#--stream-title=}"
+    --graylog-stream=*)
+      GRAYLOG_STREAM="${1#--graylog-stream=}"
       shift
       ;;
     --rules-dir=*)
@@ -382,7 +382,7 @@ while [ "${#}" -gt 0 ]; do
   esac
 done
 
-for required in "--graylog-url:${GRAYLOG_URL}" "--graylog-user:${GRAYLOG_AUTH}" "--stream-title:${STREAM_TITLE}"; do
+for required in "--graylog-url:${GRAYLOG_URL}" "--graylog-user:${GRAYLOG_AUTH}" "--graylog-stream:${GRAYLOG_STREAM}"; do
   if [ -z "${required#*:}" ]; then
     echo "ERROR: ${required%%:*} is required." >&2
     usage >&2
@@ -427,12 +427,12 @@ fi
 # The rules and the pipeline are applied first, so the stream gets the pipeline below.
 pipeline_id="$(apply_pipeline_rules)"
 
-stream_id="$(stream_id_by_title "${STREAM_TITLE}")"
+stream_id="$(stream_id_by_title "${GRAYLOG_STREAM}")"
 if [ -n "${stream_id}" ]; then
-  echo "Stream '${STREAM_TITLE}' already exists (${stream_id})."
+  echo "Stream '${GRAYLOG_STREAM}' already exists (${stream_id})."
 else
-  echo "Creating stream '${STREAM_TITLE}' ..."
-  stream_id="$(create_stream "${STREAM_TITLE}")"
+  echo "Creating stream '${GRAYLOG_STREAM}' ..."
+  stream_id="$(create_stream "${GRAYLOG_STREAM}")"
 fi
 
 for service in "${@}"; do

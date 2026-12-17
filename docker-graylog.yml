@@ -123,7 +123,7 @@ services:
       - --graylog-url=http://graylog:9000
       # user:password for the Graylog API; the admin password matches GRAYLOG_ROOT_PASSWORD_SHA2
       - --graylog-user=admin:admin
-      - --stream-title=ds-backend
+      - --graylog-stream=ds-backend
       # Services whose logs go to the shared stream (their OpenTelemetry service.name), one list
       # item per service, e.g. bff and ds-storage. Add a service when it starts sending logs to Graylog.
       - bff
