@@ -3,7 +3,7 @@
 # HEADER
 #================================================================
 #% SYNOPSIS
-#+    ${SCRIPT_NAME} --graylog-url URL --graylog-user USER[:PASSWORD] --graylog-stream TITLE [--rules-dir DIR] service [service ...]
+#+    ${SCRIPT_NAME} --graylog-url URL --graylog-user USER[:PASSWORD] --graylog-stream TITLE [--rules-dir DIR] [--kaltura-stream TITLE] service [service ...]
 #+    ${SCRIPT_NAME} [-hv]
 #%
 #% DESCRIPTION
@@ -16,6 +16,9 @@
 #%        "OpenTelemetry" (built from pipeline.template in that directory), which is connected
 #%        to the stream. Unlike inputs and streams, rules and the pipeline are updated on every
 #%        run, so changes to the rule files take effect.
+#%      - only with --kaltura-stream: a GELF HTTP input on port 12201 (bulk receiving, no TLS) and
+#%        a stream for the Kaltura cache logs that upload-kaltura-logs.sh sends. Its rule matches
+#%        the field log_stream, which upload-kaltura-logs.sh sets to the stream's title.
 #%    Inputs and streams are stored in MongoDB, so they are only created on the first run.
 #%    A service added to the list gets its stream rule on the next run; a removed service keeps
 #%    its rule.
@@ -37,6 +40,9 @@
 #%                                  e.g. ds-backend
 #%    --rules-dir DIR               Directory with the pipeline rules (*.rule files) and
 #%                                  pipeline.template (default: rules/ next to this script)
+#%    --kaltura-stream TITLE        Also create the GELF HTTP input and a stream with this title
+#%                                  for the Kaltura logs, e.g. kaltura. Without it, neither is
+#%                                  created.
 #%    -h, --help                    Print this help
 #%    -v, --version                 Print script information
 #%
@@ -50,6 +56,10 @@
 #%    For a remote Graylog (asks for the password):
 #%    conf/graylog/${SCRIPT_NAME} --graylog-url https://graylog.example.org --graylog-user admin \
 #%        --graylog-stream ds-backend bff
+#%
+#%    With a stream for the Kaltura logs as well:
+#%    conf/graylog/${SCRIPT_NAME} --graylog-url https://graylog.example.org --graylog-user admin \
+#%        --graylog-stream ds-backend
 #%
 #================================================================
 #- IMPLEMENTATION
@@ -88,7 +98,14 @@ GRAYLOG_URL=""
 GRAYLOG_AUTH=""
 # Title of the stream that holds the logs of all the services, set with --graylog-stream (required)
 GRAYLOG_STREAM=""
+# Title of the stream for the Kaltura logs, set with --kaltura-stream (optional)
+KALTURA_STREAM=""
 OTEL_INPUT_TYPE="org.graylog.inputs.otel.OTelGrpcInput"
+# The input upload-kaltura-logs.sh sends to: newline-separated GELF messages in one HTTP request
+GELF_HTTP_INPUT_TYPE="org.graylog2.inputs.gelf.http.GELFHttpInput"
+GELF_HTTP_PORT=12201
+# Field whose value picks the stream of a Kaltura log message (upload-kaltura-logs.sh sets it)
+LOG_STREAM_FIELD="log_stream"
 # Field the OpenTelemetry input stores the resource attribute service.name in
 SERVICE_NAME_FIELD="otel_resource_attributes_service_name"
 # Directory with pipeline rules (*.rule files in Graylog's rule language); can be overridden with
@@ -154,6 +171,42 @@ create_otel_input() {
   echo "Input created."
 }
 
+# Creates the GELF HTTP input that upload-kaltura-logs.sh sends to, unless an input of that type
+# exists. Bulk receiving takes many messages, one per line, in one request. Graylog's default
+# limits (64 KiB request body, 8 MiB decompressed) are too small for the script's batches.
+create_gelf_http_input() {
+  inputs="$(api --fail "${GRAYLOG_URL}/api/system/inputs")"
+  if printf '%s' "${inputs}" | jq --exit-status --arg type "${GELF_HTTP_INPUT_TYPE}" '.inputs[] | select(.type == $type)' >/dev/null; then
+    echo "GELF HTTP input already exists."
+    return
+  fi
+  echo "Creating GELF HTTP input on port ${GELF_HTTP_PORT} (bulk receiving, no TLS) ..."
+  input_data='{
+    "title": "GELF HTTP (Kaltura logs)",
+    "type": "'"${GELF_HTTP_INPUT_TYPE}"'",
+    "global": true,
+    "configuration": {
+      "bind_address": "0.0.0.0",
+      "port": '"${GELF_HTTP_PORT}"',
+      "enable_bulk_receiving": true,
+      "max_chunk_size": 16777216,
+      "decompress_size_limit": 134217728,
+      "idle_writer_timeout": 60,
+      "recv_buffer_size": 1048576,
+      "number_worker_threads": 4,
+      "tls_enable": false,
+      "tcp_keepalive": false,
+      "enable_cors": false,
+      "charset_name": "UTF-8"
+    }
+  }'
+  if ! input_new="$(api --fail-with-body --request POST --header 'Content-Type: application/json' "${GRAYLOG_URL}/api/system/inputs" --data "${input_data}")"; then
+    echo "ERROR: Creating GELF HTTP input failed: ${input_new}" >&2
+    exit 1
+  fi
+  echo "Input created."
+}
+
 # Prints the id of the stream with the given title (empty if there is none).
 stream_id_by_title() {
   api --fail "${GRAYLOG_URL}/api/streams" \
@@ -166,12 +219,13 @@ default_index_set_id() {
     | jq --raw-output '.index_sets[] | select(.default) | .id'
 }
 
-# Creates a stream, without rules (add_service_rule adds them) and started.
+# Creates a stream, without rules (add_field_rule adds them) and started.
 # A message matches when any rule matches. Matches are removed from the Default Stream.
-#   stream_title: the stream's title
+#   stream_title: the stream's title; stream_description: its description
 # Prints the new stream's id.
 create_stream() {
   stream_title="${1}"
+  stream_description="${2}"
   index_set_id="$(default_index_set_id)"
   if [ -z "${index_set_id}" ]; then
     echo "Could not find the default index set, cannot create stream '${stream_title}'." >&2
@@ -183,7 +237,7 @@ create_stream() {
   # the stream would stay empty once it has two services.
   stream_data='{
     "title": "'"${stream_title}"'",
-    "description": "Logs from the '"${stream_title}"' services (one stream rule per OpenTelemetry service.name)",
+    "description": "'"${stream_description}"'",
     "matching_type": "OR",
     "remove_matches_from_default_stream": true,
     "index_set_id": "'"${index_set_id}"'"
@@ -219,34 +273,51 @@ create_stream() {
   printf '%s' "${stream_id}"
 }
 
-# Adds a rule to the stream that matches the service's OpenTelemetry service.name, unless the
-# stream already has it.
-#   stream_id: the stream; service: the service name
-add_service_rule() {
+# Adds a rule "field = value" (exact match) to the stream, unless the stream already has it.
+#   stream_id, stream_title: the stream; field, value: what the rule matches;
+#   description: the rule's description
+add_field_rule() {
   stream_id="${1}"
-  service="${2}"
+  stream_title="${2}"
+  field="${3}"
+  value="${4}"
+  description="${5}"
   rules_url="${GRAYLOG_URL}/api/streams/${stream_id}/rules"
   rules="$(api --fail "${rules_url}")"
-  # The id of the stream's rule "service.name = <service>" (empty if there is none)
-  rule_id="$(printf '%s' "${rules}" | jq --raw-output --arg field "${SERVICE_NAME_FIELD}" --arg value "${service}" \
+  # The id of the stream's rule "field = value" (empty if there is none)
+  rule_id="$(printf '%s' "${rules}" | jq --raw-output --arg field "${field}" --arg value "${value}" \
     'first(.stream_rules[] | select(.field == $field and .type == 1 and .value == $value and (.inverted | not)) | .id) // empty')"
   if [ -n "${rule_id}" ]; then
-    echo "Stream '${GRAYLOG_STREAM}' already has a rule for '${service}' (${rule_id})."
+    echo "Stream '${stream_title}' already has the rule ${field} = ${value} (${rule_id})."
     return
   fi
 
-  echo "Adding a rule for '${service}' (${SERVICE_NAME_FIELD} = ${service}) to the stream '${GRAYLOG_STREAM}' ..."
+  echo "Adding the rule ${field} = ${value} to the stream '${stream_title}' ..."
   rule_data='{
-    "field": "'"${SERVICE_NAME_FIELD}"'",
+    "field": "'"${field}"'",
     "type": 1,
-    "value": "'"${service}"'",
+    "value": "'"${value}"'",
     "inverted": false,
-    "description": "Logs from the '"${service}"' service"
+    "description": "'"${description}"'"
   }'
   if ! response="$(api --fail-with-body --request POST --header 'Content-Type: application/json' "${rules_url}" --data "${rule_data}")"; then
-    echo "ERROR: Adding the rule for '${service}' to the stream '${GRAYLOG_STREAM}' failed: ${response}" >&2
+    echo "ERROR: Adding the rule ${field} = ${value} to the stream '${stream_title}' failed: ${response}" >&2
     exit 1
   fi
+}
+
+# Prints the id of the stream with the given title, creating the stream if there is none.
+#   stream_title: the stream's title; stream_description: its description, if it is created
+ensure_stream() {
+  stream_id="$(stream_id_by_title "${1}")"
+  if [ -n "${stream_id}" ]; then
+    echo "Stream '${1}' already exists (${stream_id})." >&2
+  else
+    echo "Creating stream '${1}' ..." >&2
+    # Explicit exit: bash does not apply errexit inside command substitutions like this one
+    stream_id="$(create_stream "${1}" "${2}")" || exit 1
+  fi
+  printf '%s' "${stream_id}"
 }
 
 # Creates a pipeline rule or pipeline, or updates (PUT) the existing one with the same title, so
@@ -329,7 +400,7 @@ connect_pipeline_to_stream() {
 # Options come before the service names; the loop stops at the first argument that is not one.
 while [ "${#}" -gt 0 ]; do
   case "${1}" in
-    --graylog-url | --graylog-user | --graylog-stream | --rules-dir)
+    --graylog-url | --graylog-user | --graylog-stream | --rules-dir | --kaltura-stream)
       if [ "${#}" -lt 2 ]; then
         echo "ERROR: ${1} needs a value." >&2
         usage >&2
@@ -340,6 +411,7 @@ while [ "${#}" -gt 0 ]; do
         --graylog-user) GRAYLOG_AUTH="${2}" ;;
         --graylog-stream) GRAYLOG_STREAM="${2}" ;;
         --rules-dir) GRAYLOG_RULES_DIR="${2}" ;;
+        --kaltura-stream) KALTURA_STREAM="${2}" ;;
       esac
       shift 2
       ;;
@@ -357,6 +429,10 @@ while [ "${#}" -gt 0 ]; do
       ;;
     --rules-dir=*)
       GRAYLOG_RULES_DIR="${1#--rules-dir=}"
+      shift
+      ;;
+    --kaltura-stream=*)
+      KALTURA_STREAM="${1#--kaltura-stream=}"
       shift
       ;;
     -h | --help)
@@ -427,18 +503,19 @@ fi
 # The rules and the pipeline are applied first, so the stream gets the pipeline below.
 pipeline_id="$(apply_pipeline_rules)"
 
-stream_id="$(stream_id_by_title "${GRAYLOG_STREAM}")"
-if [ -n "${stream_id}" ]; then
-  echo "Stream '${GRAYLOG_STREAM}' already exists (${stream_id})."
-else
-  echo "Creating stream '${GRAYLOG_STREAM}' ..."
-  stream_id="$(create_stream "${GRAYLOG_STREAM}")"
-fi
+stream_id="$(ensure_stream "${GRAYLOG_STREAM}" "Logs from the ${GRAYLOG_STREAM} services (one stream rule per OpenTelemetry service.name)")"
 
 for service in "${@}"; do
-  add_service_rule "${stream_id}" "${service}"
+  add_field_rule "${stream_id}" "${GRAYLOG_STREAM}" "${SERVICE_NAME_FIELD}" "${service}" "Logs from the ${service} service"
 done
 
 if [ -n "${pipeline_id}" ]; then
   connect_pipeline_to_stream "${stream_id}" "${pipeline_id}"
+fi
+
+# Only with --kaltura-stream: the input and stream for upload-kaltura-logs.sh
+if [ -n "${KALTURA_STREAM}" ]; then
+  create_gelf_http_input
+  kaltura_stream_id="$(ensure_stream "${KALTURA_STREAM}" "Kaltura cache access logs, sent by upload-kaltura-logs.sh")"
+  add_field_rule "${kaltura_stream_id}" "${KALTURA_STREAM}" "${LOG_STREAM_FIELD}" "${KALTURA_STREAM}" "Kaltura logs sent with --graylog-stream ${KALTURA_STREAM}"
 fi

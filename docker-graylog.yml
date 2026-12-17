@@ -98,6 +98,7 @@ services:
       - "9000:9000"        # Web UI (admin / admin)
       - "4317:4317"        # OpenTelemetry (gRPC) input
       - "12201:12201/udp"  # GELF UDP input (optional)
+      - "12201:12201/tcp"  # GELF HTTP input for the Kaltura logs (upload-kaltura-logs.sh)
     volumes:
       - graylog_data:/usr/share/graylog/data/data
     networks:
@@ -124,6 +125,9 @@ services:
       # user:password for the Graylog API; the admin password matches GRAYLOG_ROOT_PASSWORD_SHA2
       - --graylog-user=admin:admin
       - --graylog-stream=ds-backend
+      # Also the GELF HTTP input and the stream for the Kaltura logs, which upload-kaltura-logs.sh
+      # sends with --graylog-url http://localhost:12201 --graylog-stream kaltura
+      - --kaltura-stream=kaltura
       # Services whose logs go to the shared stream (their OpenTelemetry service.name), one list
       # item per service, e.g. bff and ds-storage. Add a service when it starts sending logs to Graylog.
       - bff
