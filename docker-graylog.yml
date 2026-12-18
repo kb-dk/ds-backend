@@ -126,7 +126,7 @@ services:
       - --graylog-user=admin:admin
       - --graylog-stream=ds-backend
       # Also the GELF HTTP input and the stream for the Kaltura logs, which upload-kaltura-logs.sh
-      # sends with --graylog-url http://localhost:12201 --graylog-stream kaltura
+      # sends with --graylog-url http://localhost --graylog-stream kaltura --graylog-user admin:admin
       - --kaltura-stream=kaltura
       # Services whose logs go to the shared stream (their OpenTelemetry service.name), one list
       # item per service, e.g. bff and ds-storage. Add a service when it starts sending logs to Graylog.
