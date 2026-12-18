@@ -17,7 +17,7 @@
 #   OTELCOL_START_AT       Optional: "end" (default) or "beginning", where to start reading a file
 #                          the collector has not seen before
 #
-# install-otel-collector.sh installs it and sets these from its options (locally inside the bff container).
+# otel-collector.sh installs it and sets these from its options (locally inside the bff container).
 #
 # Expects the AccessLogValve's "common" or "combined" pattern (Tomcat's default is "common"):
 #   common:   %h %l %u %t "%r" %s %b
