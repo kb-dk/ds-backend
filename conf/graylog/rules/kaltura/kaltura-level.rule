@@ -1,0 +1,11 @@
+rule "kaltura level warning"
+// A 4xx status is a warning (4); "kaltura access log" has set info (6), and
+// "kaltura level error" handles 5xx. Applied by graylog-init (init-graylog.sh).
+// stage: 1
+when
+  has_field("http_response_status_code")
+    && to_long($message.http_response_status_code) >= 400
+    && to_long($message.http_response_status_code) < 500
+then
+  set_field("level", 4);
+end

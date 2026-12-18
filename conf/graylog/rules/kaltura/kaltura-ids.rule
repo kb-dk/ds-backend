@@ -1,0 +1,13 @@
+rule "kaltura ids"
+// The Kaltura entry and flavor ids from the path, e.g. .../entryId/0_b7x0hffc/.../flavorId/0_0qzbyx7l/...
+// Applied by graylog-init (init-graylog.sh).
+// stage: 1
+when
+  has_field("url_path")
+    && regex(pattern: "/entryId/([^/]+)", value: to_string($message.url_path)).matches == true
+then
+  let entry = regex(pattern: "/entryId/([^/]+)", value: to_string($message.url_path), group_names: ["kaltura_entry_id"]);
+  set_fields(entry);
+  let flavor = regex(pattern: "/flavorId/([^/]+)", value: to_string($message.url_path), group_names: ["kaltura_flavor_id"]);
+  set_fields(flavor);
+end

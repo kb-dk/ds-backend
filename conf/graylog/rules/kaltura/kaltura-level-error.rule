@@ -1,0 +1,8 @@
+rule "kaltura level error"
+// A 5xx status is an error (3). Applied by graylog-init (init-graylog.sh).
+// stage: 1
+when
+  has_field("http_response_status_code") && to_long($message.http_response_status_code) >= 500
+then
+  set_field("level", 3);
+end

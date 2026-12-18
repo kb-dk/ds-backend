@@ -1,0 +1,38 @@
+rule "kaltura access log"
+// Parses a Kaltura cache access log line (sent by upload-kaltura-logs.sh as the message) into
+// fields, and takes the timestamp from the line. Applied by graylog-init (init-graylog.sh
+// --kaltura-stream). A line in another format is left as it is, with Graylog's receive time.
+// stage: 0
+//
+// 87.59.68 - - [13/Dec/2026:00:00:26 +0000] "GET /hls/p/397/.../seg-47-a1.ts HTTP/1.1"
+//   host=vod-cache.kaltura.nordu.net status=200 response_size=174840 cache_status=MISS
+//   upstream_addr=109.105.100.181:443 upstream_status=200 upstream_response_time=0.096
+//   "https://www.kb.dk/" "Mozilla/5.0 (...)"
+//
+// Values of "-" are not captured, so those fields are left out. The upstream values can be
+// lists ("502, 200") and stay strings.
+when
+  regex(
+    pattern: "^(\\S+) \\S+ (?:-|(\\S+)) \\[([^\\]]+)\\] \"(\\S+) ([^?\" ]*)(?:\\?(\\S*))? HTTP/([^\"]+)\" host=(?:-|(\\S+)) status=(\\d+) response_size=(\\d+) cache_status=(?:-|(\\S+)) upstream_addr=(?:-|(.*?)) upstream_status=(?:-|(.*?)) upstream_response_time=(?:-|(.*?)) \"(?:-|([^\"]*))\" \"(?:-|([^\"]*))\"\\s*$",
+    value: to_string($message.message)
+  ).matches == true
+then
+  let line = regex(
+    pattern: "^(\\S+) \\S+ (?:-|(\\S+)) \\[([^\\]]+)\\] \"(\\S+) ([^?\" ]*)(?:\\?(\\S*))? HTTP/([^\"]+)\" host=(?:-|(\\S+)) status=(\\d+) response_size=(\\d+) cache_status=(?:-|(\\S+)) upstream_addr=(?:-|(.*?)) upstream_status=(?:-|(.*?)) upstream_response_time=(?:-|(.*?)) \"(?:-|([^\"]*))\" \"(?:-|([^\"]*))\"\\s*$",
+    value: to_string($message.message),
+    group_names: [
+      "client_address", "user_name", "time", "http_request_method", "url_path", "url_query",
+      "network_protocol_version", "server_address", "http_response_status_code",
+      "http_response_body_size", "cache_status", "upstream_address", "upstream_status",
+      "upstream_response_time", "http_request_referer", "user_agent_original"
+    ]
+  );
+  set_fields(line);
+  // Numbers, so they can be summed and compared (always one number, unlike the upstream values)
+  set_field("http_response_status_code", to_long(line["http_response_status_code"]));
+  set_field("http_response_body_size", to_long(line["http_response_body_size"]));
+  set_field("timestamp", parse_date(value: to_string(line["time"]), pattern: "dd/MMM/yyyy:HH:mm:ss Z", locale: "en"));
+  remove_field("time");
+  // Info; stage 1 sets warning (4xx) and error (5xx)
+  set_field("level", 6);
+end
