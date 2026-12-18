@@ -3,7 +3,7 @@
 # HEADER
 #================================================================
 #% SYNOPSIS
-#+    ${SCRIPT_NAME} --graylog-url URL --graylog-stream TITLE [--date DATE] [--files PATTERN] [options]
+#+    ${SCRIPT_NAME} --graylog-url URL --graylog-stream TITLE --graylog-user USER[:PASSWORD] [--date DATE] [--files PATTERN] [options]
 #+    ${SCRIPT_NAME} [-hv]
 #%
 #% DESCRIPTION
@@ -24,14 +24,31 @@
 #%         name. A file is written early in the morning with the lines of the day before, so
 #%         --date 2026-12-15 sends the files written on 15 December.
 #%      2. --files then keeps the files whose name matches one of the patterns.
-#%    Empty files are skipped. Graylog does not recognise lines it already has, so sending the
-#%    same file twice stores its lines twice.
+#%    Empty files are skipped.
+#%
+#%    Graylog does not recognise lines it already has: sending a file twice stores its lines
+#%    twice. So before sending a file, the script asks Graylog's API (--graylog-port-api) how many
+#%    messages the stream has from it (by the fields log_stream and log_file), and skips it if
+#%    there are any:
+#%      - all its lines: the file is in Graylog already
+#%      - fewer: an earlier upload stopped partway. The file is skipped and reported, and the
+#%        script exits with 1; --force sends all its lines again, so the ones already there twice.
+#%    Graylog only finds messages it has processed, so wait for an upload to finish before
+#%    sending the same files again.
 #%
 #% OPTIONS
-#%    --graylog-url URL             Required: Graylog's GELF HTTP input, e.g.
-#%                                  http://graylog.example.org:12201 (/gelf is added)
+#%    --graylog-url URL             Required: Graylog's base URL, without a port, e.g.
+#%                                  http://graylog.example.org. The lines go to its GELF HTTP
+#%                                  input (--graylog-port-log), the questions to its API
+#%                                  (--graylog-port-api), both with the URL's scheme.
+#%    --graylog-port-log PORT       Port of the GELF HTTP input (default: 12201)
+#%    --graylog-port-api PORT       Port of Graylog's API (default: 9000)
 #%    --graylog-stream TITLE        Required: the stream the lines go to, e.g. kaltura. It must be
 #%                                  the --kaltura-stream given to init-graylog.sh.
+#%    --graylog-user USER[:PASSWORD]
+#%                                  Required without --force: the Graylog API user. Without
+#%                                  :PASSWORD the script asks for the password, which keeps it out
+#%                                  of the shell history and the process list.
 #%    --date DATE                   The day the files were written (their modification time),
 #%                                  YYYY-MM-DD or YYYYMMDD
 #%    --files PATTERN               A file name or a shell wildcard for the file names, e.g.
@@ -42,26 +59,32 @@
 #%                                  more than once.
 #%    --logs-dir DIR                Directory with the .log.gz files (default: current directory)
 #%    --batch-size N                Lines per request (default: 5000)
+#%    --force                       Send the files without asking Graylog whether it has them
 #%    --dry-run                     Print the files, their first messages and their number of
-#%                                  lines, but send nothing
+#%                                  lines, but send nothing (the files Graylog has are skipped)
 #%    -h, --help                    Print this help
 #%    -v, --version                 Print script information
 #%
 #% EXAMPLES
-#%    ${SCRIPT_NAME} --graylog-url http://graylog.example.org:12201 --graylog-stream kaltura \
-#%        --date 2026-12-15 --logs-dir ~/kaltura-logs
+#%    ${SCRIPT_NAME} --graylog-url http://graylog.example.org --graylog-stream kaltura \
+#%        --graylog-user admin --date 2026-12-15 --logs-dir ~/kaltura-logs
 #%
-#%    One server's files written on a day, and two given files:
-#%    ${SCRIPT_NAME} --graylog-url http://graylog.example.org:12201 --graylog-stream kaltura \
-#%        --date 2026-12-15 --files 'se-cache-02-*' --logs-dir ~/kaltura-logs
-#%    ${SCRIPT_NAME} --graylog-url http://graylog.example.org:12201 --graylog-stream kaltura \
-#%        --logs-dir ~/kaltura-logs --files se-cache-01-https-access-20261214.log.gz \
+#%    One server's files written on a day, and two given files, without asking Graylog:
+#%    ${SCRIPT_NAME} --graylog-url http://graylog.example.org --graylog-stream kaltura \
+#%        --graylog-user admin --date 2026-12-15 --files 'se-cache-02-*' --logs-dir ~/kaltura-logs
+#%    ${SCRIPT_NAME} --graylog-url http://graylog.example.org --graylog-stream kaltura \
+#%        --force --logs-dir ~/kaltura-logs --files se-cache-01-https-access-20261214.log.gz \
 #%        --files se-cache-02-https-access-20261214.log.gz
 #%
-#%    Several days, one after the other:
+#%    The local Graylog in docker-graylog.yml, with its default ports:
+#%    ${SCRIPT_NAME} --graylog-url http://localhost --graylog-stream kaltura \
+#%        --graylog-user admin:admin --date 2026-12-15 --logs-dir ~/kaltura-logs
+#%
+#%    Several days, one after the other (the password in the user: the script would ask for it
+#%    on every run):
 #%    for d in 2026-12-10 2026-12-11 2026-12-12; do
-#%      ${SCRIPT_NAME} --graylog-url http://graylog.example.org:12201 --graylog-stream kaltura \
-#%          --date "$d" --logs-dir ~/kaltura-logs || break
+#%      ${SCRIPT_NAME} --graylog-url http://graylog.example.org --graylog-stream kaltura \
+#%          --graylog-user "admin:$PASSWORD" --date "$d" --logs-dir ~/kaltura-logs || break
 #%    done
 #%
 #================================================================
@@ -115,13 +138,19 @@ usage_error() {
   exit 2
 }
 
+# Graylog's base URL, set with --graylog-url (required), and the ports of its GELF HTTP input and API
 GRAYLOG_URL=""
+GRAYLOG_PORT_LOG=12201
+GRAYLOG_PORT_API=9000
 GRAYLOG_STREAM=""
+# The API user, to ask which files Graylog has: --graylog-user (user[:password])
+GRAYLOG_AUTH=""
 DATE=""
 # Patterns for the file names, from --files and arguments without an option
 FILE_PATTERNS=()
 LOGS_DIR="."
 BATCH_SIZE=5000
+FORCE=false
 DRY_RUN=false
 
 # Wraps each line in a GELF message (one line of JSON). jq does the JSON escaping.
@@ -189,6 +218,32 @@ to_gelf() {
     --arg file "$(basename "${file}")" --arg scheme "${scheme}" "${JQ_FILTER}"
 }
 
+# Sets graylog_count to the number of messages from a file in the stream, in Graylog. The legacy
+# search API counts them without fetching them (limit=0); range=0 searches all time, as the
+# messages have the time of their log line.
+#   name: the file name (the field log_file)
+count_in_graylog() {
+  local name="${1}"
+  local query response
+  # Quotes and backslashes escaped for the quoted values in the query
+  query="log_stream:\"$(lucene_escape "${GRAYLOG_STREAM}")\" AND log_file:\"$(lucene_escape "${name}")\""
+  if ! response="$(curl --silent --show-error --fail-with-body --user "${GRAYLOG_AUTH}" \
+    --header 'Accept: application/json' --get "${GRAYLOG_API_URL}/api/search/universal/relative" \
+    --data range=0 --data limit=0 --data-urlencode "query=${query}" 2>&1)"; then
+    die "Could not ask Graylog at ${GRAYLOG_API_URL} for ${name}: ${response}"
+  fi
+  graylog_count="$(printf '%s' "${response}" | jq --raw-output '.total_results // empty')"
+  [[ "${graylog_count}" =~ ^[0-9]+$ ]] || die "Unexpected answer from Graylog for ${name}: ${response}"
+}
+
+# Prints a value with its backslashes and double quotes escaped, for a quoted value in a query
+#   value
+lucene_escape() {
+  local value="${1}"
+  value="${value//\\/\\\\}"
+  printf '%s' "${value//\"/\\\"}"
+}
+
 while [[ ${#} -gt 0 ]]; do
   case "${1}" in
     # --option=value: split into --option value and look at it again
@@ -197,11 +252,14 @@ while [[ ${#} -gt 0 ]]; do
       shift
       set -- "${option%%=*}" "${option#*=}" "${@}"
       ;;
-    --graylog-url | --graylog-stream | --date | --files | --logs-dir | --batch-size)
+    --graylog-url | --graylog-port-log | --graylog-port-api | --graylog-stream | --graylog-user | --date | --files | --logs-dir | --batch-size)
       [[ ${#} -ge 2 ]] || usage_error "${1} needs a value."
       case "${1}" in
         --graylog-url) GRAYLOG_URL="${2}" ;;
+        --graylog-port-log) GRAYLOG_PORT_LOG="${2}" ;;
+        --graylog-port-api) GRAYLOG_PORT_API="${2}" ;;
         --graylog-stream) GRAYLOG_STREAM="${2}" ;;
+        --graylog-user) GRAYLOG_AUTH="${2}" ;;
         --date) DATE="${2}" ;;
         --files) FILE_PATTERNS+=("${2}") ;;
         --logs-dir) LOGS_DIR="${2}" ;;
@@ -209,6 +267,7 @@ while [[ ${#} -gt 0 ]]; do
       esac
       shift 2
       ;;
+    --force) FORCE=true; shift ;;
     --dry-run) DRY_RUN=true; shift ;;
     -h | --help) usagefull; exit 0 ;;
     -v | --version) scriptinfo; exit 0 ;;
@@ -218,8 +277,10 @@ while [[ ${#} -gt 0 ]]; do
   esac
 done
 
-for required in "--graylog-url:${GRAYLOG_URL}" "--graylog-stream:${GRAYLOG_STREAM}"; do
-  [[ -n "${required#*:}" ]] || usage_error "${required%%:*} is required."
+required=("--graylog-url:${GRAYLOG_URL}" "--graylog-stream:${GRAYLOG_STREAM}")
+[[ "${FORCE}" == true ]] || required+=("--graylog-user:${GRAYLOG_AUTH}")
+for option in "${required[@]}"; do
+  [[ -n "${option#*:}" ]] || usage_error "${option%%:*} is required."
 done
 # Not all the files by accident: they can be many gigabytes. --files '*' picks them all.
 [[ -n "${DATE}" || ${#FILE_PATTERNS[@]} -gt 0 ]] || usage_error "Give --date, --files or both."
@@ -230,17 +291,29 @@ if [[ -n "${DATE}" ]]; then
   [[ "${DATE}" =~ ^[0-9]{8}$ ]] || usage_error "--date must be YYYY-MM-DD or YYYYMMDD, not '${DATE}'."
 fi
 [[ "${BATCH_SIZE}" =~ ^[1-9][0-9]*$ ]] || usage_error "--batch-size must be a positive number."
+for option in "--graylog-port-log:${GRAYLOG_PORT_LOG}" "--graylog-port-api:${GRAYLOG_PORT_API}"; do
+  [[ "${option#*:}" =~ ^[1-9][0-9]*$ ]] || usage_error "${option%%:*} must be a port number, not '${option#*:}'."
+done
+# The base URL: a scheme (http:// without one) and a host, without a port or a path
+GRAYLOG_URL="${GRAYLOG_URL%/}"
+[[ "${GRAYLOG_URL}" == *://* ]] || GRAYLOG_URL="http://${GRAYLOG_URL}"
+[[ "${GRAYLOG_URL#*://}" != *[:/]* ]] \
+  || usage_error "--graylog-url must be a base URL without a port or a path, e.g. http://graylog.example.org, not '${GRAYLOG_URL}'."
 [[ -d "${LOGS_DIR}" ]] || die "No directory ${LOGS_DIR}."
 for tool in awk curl gzip jq; do
   command -v "${tool}" >/dev/null || die "${tool} is not installed."
 done
 
-GRAYLOG_URL="${GRAYLOG_URL%/}"
-case "${GRAYLOG_URL}" in
-  */gelf) ;;
-  *) GRAYLOG_URL="${GRAYLOG_URL}/gelf" ;;
-esac
-export GELF_URL="${GRAYLOG_URL}"
+GRAYLOG_API_URL="${GRAYLOG_URL}:${GRAYLOG_PORT_API}"
+# A user without ":password": ask for the password once (curl would ask for every file)
+if [[ "${FORCE}" != true && "${GRAYLOG_AUTH}" != *:* ]]; then
+  [[ -t 0 ]] || die "No password for the Graylog user '${GRAYLOG_AUTH}', and no terminal to ask for it."
+  read -r -s -p "Password for the Graylog user ${GRAYLOG_AUTH} at ${GRAYLOG_API_URL}: " graylog_password
+  echo >&2
+  GRAYLOG_AUTH="${GRAYLOG_AUTH}:${graylog_password}"
+fi
+
+export GELF_URL="${GRAYLOG_URL}:${GRAYLOG_PORT_LOG}/gelf"
 # Created by a failed batch (see BATCH_AWK); the name is free, the file does not exist yet
 GELF_FAILED="$(mktemp -u "${TMPDIR:-/tmp}/upload-kaltura-logs.XXXXXX")"
 export GELF_FAILED
@@ -269,6 +342,9 @@ else
 fi
 
 sent_files=0
+# Files Graylog has already (all lines), and files it has only some lines of
+skipped_files=0
+partial_files=()
 for file in "${files[@]}"; do
   name="$(basename "${file}")"
   # se-cache-02-https-access-20261215.log.gz -> se-cache-02 and https
@@ -280,6 +356,21 @@ for file in "${files[@]}"; do
     continue
   fi
   echo "${name}:"
+  if [[ "${FORCE}" != true ]]; then
+    count_in_graylog "${name}"
+    if [[ "${graylog_count}" -gt 0 ]]; then
+      # The lines to_gelf sends: not empty after removing a trailing space (grep -c exits 1 for 0)
+      lines="$(gzip -cd "${file}" | grep -c -v -E '^ ?$' || true)"
+      if [[ "${graylog_count}" -ge "${lines}" ]]; then
+        echo "  already in Graylog (${graylog_count} messages), skipped."
+        skipped_files=$((skipped_files + 1))
+      else
+        echo "  only ${graylog_count} of its ${lines} lines are in Graylog, skipped: an earlier upload stopped partway."
+        partial_files+=("${name}")
+      fi
+      continue
+    fi
+  fi
   if [[ "${DRY_RUN}" == true ]]; then
     # head closes the pipe early, hence || true
     { to_gelf "${file}" "${source}" "${scheme}" | head -n 2; } || true
@@ -292,7 +383,10 @@ for file in "${files[@]}"; do
 done
 
 if [[ "${DRY_RUN}" == true ]]; then
-  echo "Dry run done: ${sent_files} files."
+  echo "Dry run done: ${sent_files} files to send, ${skipped_files} already in Graylog."
 else
-  echo "Done: sent the lines of ${sent_files} files."
+  echo "Done: sent the lines of ${sent_files} files, ${skipped_files} already in Graylog."
+fi
+if [[ ${#partial_files[@]} -gt 0 ]]; then
+  die "Graylog has only some of the lines of ${partial_files[*]}. --force --files NAME sends all its lines again, so the ones Graylog has twice."
 fi
