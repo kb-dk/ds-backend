@@ -1,8 +1,9 @@
-// Pipeline connected to the service streams, filled in by graylog-init (init-graylog.sh):
-// the title placeholder becomes PIPELINE_TITLE, and the rules placeholder one line
-// `  rule "<title>"` per *.rule file in this directory (each line ends with a newline).
+// Pipeline template for graylog-init (init-graylog.sh), used for every rules directory: the
+// OpenTelemetry pipeline (the *.rule files in this directory) and the Kaltura pipeline
+// (kaltura/). The title placeholder becomes the pipeline's title, and the stages placeholder
+// "stage N match either" with its rules for each stage. A rule's stage is the number in its
+// line "// stage: N", or 0 without one.
 // Do not write the placeholders in these comments: only their first occurrence is replaced.
 pipeline "@TITLE@"
-stage 0 match either
-@RULES@
+@STAGES@
 end
