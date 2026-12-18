@@ -68,10 +68,29 @@ SCRIPT_HEADSIZE=$(head -200 "${0}" | grep -n "^# END_OF_HEADER" | cut -f1 -d:)
 SCRIPT_NAME="$(basename "${0}")"
 
   #== usage functions ==#
-usage() { printf "Usage: "; head -"${SCRIPT_HEADSIZE:-99}" "${0}" | grep -e "^#+" | sed -e "s/^#+[ ]*//g" -e "s/\${SCRIPT_NAME}/${SCRIPT_NAME}/g" ; }
-usagefull() { head -"${SCRIPT_HEADSIZE:-99}" "${0}" | grep -e "^#[%+-]" | sed -e "s/^#[%+-]//g" -e "s/\${SCRIPT_NAME}/${SCRIPT_NAME}/g" ; }
-scriptinfo() { head -"${SCRIPT_HEADSIZE:-99}" "${0}" | grep -e "^#-" | sed -e "s/^#-//g" -e "s/\${SCRIPT_NAME}/${SCRIPT_NAME}/g"; }
-die() { echo "Error: $*" >&2; exit 1; }
+usage() {
+  printf "Usage: "; head -"${SCRIPT_HEADSIZE:-99}" "${0}" | grep -e "^#+" | sed -e "s/^#+[ ]*//g" -e "s/\${SCRIPT_NAME}/${SCRIPT_NAME}/g"
+}
+
+usagefull() {
+  head -"${SCRIPT_HEADSIZE:-99}" "${0}" | grep -e "^#[%+-]" | sed -e "s/^#[%+-]//g" -e "s/\${SCRIPT_NAME}/${SCRIPT_NAME}/g"
+}
+
+scriptinfo() {
+  head -"${SCRIPT_HEADSIZE:-99}" "${0}" | grep -e "^#-" | sed -e "s/^#-//g" -e "s/\${SCRIPT_NAME}/${SCRIPT_NAME}/g"
+}
+
+die() {
+  local message="$1"
+  echo "Error: $message" >&2
+  exit 1
+}
+
+usage_error() {
+  local message="$1"
+  usage >&2
+  die "$message"
+}
 
 JAVAAGENT_VERSION="2.33.1"
 MAVEN_CENTRAL="https://repo1.maven.org/maven2/io/opentelemetry/javaagent/opentelemetry-javaagent"
@@ -79,6 +98,9 @@ MAVEN_CENTRAL="https://repo1.maven.org/maven2/io/opentelemetry/javaagent/opentel
 # so lines added by an earlier version of this script (named install-otel-javaagent.sh) count too.
 SETENV_MATCH='. "$CATALINA_BASE/bin/setenv-otel.sh"'
 SETENV_LINE="$SETENV_MATCH # OpenTelemetry Java agent, added by otel-javaagent.sh"
+# Temporary directory of install, removed when the script exits. Global, because the EXIT trap
+# runs after do_install has returned.
+WORK_DIR=""
 
 [[ $# -gt 0 ]] || { usage >&2; exit 2; }
 COMMAND="$1"
@@ -94,22 +116,35 @@ DRY_RUN=false
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --catalina-base)     CATALINA_BASE_DIR="${2:-}"; shift 2 ;;
-    --graylog-url)       GRAYLOG_URL="${2:-}"; shift 2 ;;
-    --service-name)      SERVICE_NAME="${2:-}"; shift 2 ;;
-    --service-version)   SERVICE_VERSION="${2:-}"; shift 2 ;;
-    --environment)       ENVIRONMENT="${2:-}"; shift 2 ;;
-    --javaagent-version) JAVAAGENT_VERSION="${2#v}"; shift 2 ;;
-    --home)              HOME_DIR="${2:-}"; shift 2 ;;
-    --dry-run)           DRY_RUN=true; shift ;;
-    -h|--help)           usagefull; exit 0 ;;
-    -v|--version)        scriptinfo; exit 0 ;;
-    *) usage >&2; die "unknown argument: $1" ;;
+    # --option=value: split into --option value and look at it again
+    --*=*)
+      option="$1"
+      shift
+      set -- "${option%%=*}" "${option#*=}" "$@"
+      ;;
+    --catalina-base | --graylog-url | --service-name | --service-version | --environment | --javaagent-version | --home)
+      [[ $# -ge 2 ]] || usage_error "$1 needs a value"
+      case "$1" in
+        --catalina-base)     CATALINA_BASE_DIR="$2" ;;
+        --graylog-url)       GRAYLOG_URL="$2" ;;
+        --service-name)      SERVICE_NAME="$2" ;;
+        --service-version)   SERVICE_VERSION="$2" ;;
+        --environment)       ENVIRONMENT="$2" ;;
+        --javaagent-version) JAVAAGENT_VERSION="${2#v}" ;;
+        --home)              HOME_DIR="$2" ;;
+      esac
+      shift 2
+      ;;
+    --dry-run)      DRY_RUN=true; shift ;;
+    -h | --help)    usagefull; exit 0 ;;
+    -v | --version) scriptinfo; exit 0 ;;
+    *) usage_error "unknown argument: $1" ;;
   esac
 done
 
+# Checks --catalina-base and sets SETENV and SETENV_OTEL, the Tomcat's setenv files
 check_catalina_base() {
-  [[ -n "$CATALINA_BASE_DIR" ]] || { usage >&2; die "--catalina-base is required"; }
+  [[ -n "$CATALINA_BASE_DIR" ]] || usage_error "--catalina-base is required"
   [[ -d "$CATALINA_BASE_DIR/bin" ]] || die "no bin/ directory in --catalina-base $CATALINA_BASE_DIR"
   CATALINA_BASE_DIR="$(cd "$CATALINA_BASE_DIR" && pwd)"
   SETENV="$CATALINA_BASE_DIR/bin/setenv.sh"
@@ -117,27 +152,28 @@ check_catalina_base() {
 }
 
 do_install() {
+  local endpoint jar url expected actual
+  local attributes=""
   check_catalina_base
-  [[ -n "$GRAYLOG_URL" ]] || { usage >&2; die "--graylog-url is required"; }
-  [[ -n "$SERVICE_NAME" ]] || { usage >&2; die "--service-name is required"; }
+  [[ -n "$GRAYLOG_URL" ]] || usage_error "--graylog-url is required"
+  [[ -n "$SERVICE_NAME" ]] || usage_error "--service-name is required"
   [[ "$JAVAAGENT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "invalid version: $JAVAAGENT_VERSION"
 
   # The agent wants a URL with scheme and port
   case "$GRAYLOG_URL" in
-    https://*|http://*) endpoint="$GRAYLOG_URL" ;;
+    https://* | http://*) endpoint="$GRAYLOG_URL" ;;
     *://*) die "Graylog URL must use http:// or https://: $GRAYLOG_URL" ;;
     *) endpoint="http://$GRAYLOG_URL" ;;
   esac
   endpoint="${endpoint%/}"
   [[ "${endpoint#*://}" == *:* ]] || endpoint="$endpoint:4317"
 
-  attributes=""
   [[ -z "$ENVIRONMENT" ]] || attributes="deployment.environment.name=$ENVIRONMENT"
   [[ -z "$SERVICE_VERSION" ]] || attributes="${attributes:+$attributes,}service.version=$SERVICE_VERSION"
 
   jar="$HOME_DIR/opentelemetry-javaagent-$JAVAAGENT_VERSION.jar"
-  work="$(mktemp -d)"
-  trap 'rm -rf "$work"' EXIT
+  WORK_DIR="$(mktemp -d)"
+  trap 'rm -rf "$WORK_DIR"' EXIT
 
   if [[ -f "$jar" ]]; then
     echo "==> OpenTelemetry Java agent $JAVAAGENT_VERSION is already installed, skipping download"
@@ -145,11 +181,11 @@ do_install() {
     command -v curl >/dev/null || die "curl is required"
     url="$MAVEN_CENTRAL/$JAVAAGENT_VERSION/opentelemetry-javaagent-$JAVAAGENT_VERSION.jar"
     echo "==> Downloading $url"
-    curl -fsSL -o "$work/agent.jar" "$url" || die "download failed: $url"
-    curl -fsSL -o "$work/agent.jar.sha256" "$url.sha256" || die "checksum download failed"
+    curl -fsSL -o "$WORK_DIR/agent.jar" "$url" || die "download failed: $url"
+    curl -fsSL -o "$WORK_DIR/agent.jar.sha256" "$url.sha256" || die "checksum download failed"
     echo "==> Verifying SHA-256 checksum"
-    expected="$(awk '{print $1}' "$work/agent.jar.sha256")"
-    actual="$(sha256sum "$work/agent.jar" | awk '{print $1}')"
+    expected="$(awk '{print $1}' "$WORK_DIR/agent.jar.sha256")"
+    actual="$(sha256sum "$WORK_DIR/agent.jar" | awk '{print $1}')"
     [[ -n "$expected" && "$expected" == "$actual" ]] || die "checksum mismatch, aborting"
   fi
 
@@ -165,21 +201,21 @@ do_install() {
     echo 'export OTEL_LOGS_EXPORTER="${OTEL_LOGS_EXPORTER:-otlp}"'
     echo 'export OTEL_EXPORTER_OTLP_LOGS_PROTOCOL="${OTEL_EXPORTER_OTLP_LOGS_PROTOCOL:-grpc}"'
     printf 'export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT="${OTEL_EXPORTER_OTLP_LOGS_ENDPOINT:-%s}"\n' "$endpoint"
-  } > "$work/setenv-otel.sh"
-  sh -n "$work/setenv-otel.sh" || die "generated setenv-otel.sh is invalid"
+  } > "$WORK_DIR/setenv-otel.sh"
+  sh -n "$WORK_DIR/setenv-otel.sh" || die "generated setenv-otel.sh is invalid"
 
   if [[ $DRY_RUN == true ]]; then
     echo "==> Dry run: $SETENV_OTEL would be:"
-    cat "$work/setenv-otel.sh"
+    cat "$WORK_DIR/setenv-otel.sh"
     return
   fi
 
   echo "==> Installing the agent in $HOME_DIR"
   mkdir -p "$HOME_DIR"
-  [[ -f "$jar" ]] || install -m 0644 "$work/agent.jar" "$jar"
+  [[ -f "$jar" ]] || install -m 0644 "$WORK_DIR/agent.jar" "$jar"
 
   echo "==> Attaching it to the Tomcat in $CATALINA_BASE_DIR"
-  install -m 0644 "$work/setenv-otel.sh" "$SETENV_OTEL"
+  install -m 0644 "$WORK_DIR/setenv-otel.sh" "$SETENV_OTEL"
   if [[ ! -f "$SETENV" ]]; then
     printf '#!/bin/sh\n' > "$SETENV"
     chmod 0755 "$SETENV"
@@ -202,9 +238,9 @@ do_uninstall() {
 }
 
 case "$COMMAND" in
-  install)   do_install ;;
-  uninstall) do_uninstall ;;
-  -h|--help) usagefull ;;
-  -v|--version) scriptinfo ;;
-  *) usage >&2; die "unknown command: $COMMAND" ;;
+  install)        do_install ;;
+  uninstall)      do_uninstall ;;
+  -h | --help)    usagefull ;;
+  -v | --version) scriptinfo ;;
+  *) usage_error "unknown command: $COMMAND" ;;
 esac
