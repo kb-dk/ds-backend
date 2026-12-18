@@ -71,13 +71,35 @@ SCRIPT_NAME="$(basename "${0}")"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
   #== usage functions ==#
-usage() { printf "Usage: "; head -"${SCRIPT_HEADSIZE:-99}" "${0}" | grep -e "^#+" | sed -e "s/^#+[ ]*//g" -e "s/\${SCRIPT_NAME}/${SCRIPT_NAME}/g" ; }
-usagefull() { head -"${SCRIPT_HEADSIZE:-99}" "${0}" | grep -e "^#[%+-]" | sed -e "s/^#[%+-]//g" -e "s/\${SCRIPT_NAME}/${SCRIPT_NAME}/g" ; }
-scriptinfo() { head -"${SCRIPT_HEADSIZE:-99}" "${0}" | grep -e "^#-" | sed -e "s/^#-//g" -e "s/\${SCRIPT_NAME}/${SCRIPT_NAME}/g"; }
-die() { echo "Error: $*" >&2; exit 1; }
+usage() {
+  printf "Usage: "; head -"${SCRIPT_HEADSIZE:-99}" "${0}" | grep -e "^#+" | sed -e "s/^#+[ ]*//g" -e "s/\${SCRIPT_NAME}/${SCRIPT_NAME}/g"
+}
+
+usagefull() {
+  head -"${SCRIPT_HEADSIZE:-99}" "${0}" | grep -e "^#[%+-]" | sed -e "s/^#[%+-]//g" -e "s/\${SCRIPT_NAME}/${SCRIPT_NAME}/g"
+}
+
+scriptinfo() {
+  head -"${SCRIPT_HEADSIZE:-99}" "${0}" | grep -e "^#-" | sed -e "s/^#-//g" -e "s/\${SCRIPT_NAME}/${SCRIPT_NAME}/g"
+}
+
+die() {
+  local message="$1"
+  echo "Error: $message" >&2
+  exit 1
+}
+
+usage_error() {
+  local message="$1"
+  usage >&2
+  die "$message"
+}
 
 OTELCOL_VERSION="0.167.0"
 RELEASES="https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download"
+# Temporary directory of install, removed when the script exits. Global, because the EXIT trap
+# runs after do_install has returned.
+WORK_DIR=""
 
 [[ $# -gt 0 ]] || { usage >&2; exit 2; }
 COMMAND="$1"
@@ -91,15 +113,27 @@ DRY_RUN=false
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --graylog-url)    GRAYLOG_URL="${2:-}"; shift 2 ;;
-    --tomcat-logs)    TOMCAT_LOGS="${2:-}"; shift 2 ;;
-    --otelcol-version) OTELCOL_VERSION="${2#v}"; shift 2 ;;
+    # --option=value: split into --option value and look at it again
+    --*=*)
+      option="$1"
+      shift
+      set -- "${option%%=*}" "${option#*=}" "$@"
+      ;;
+    --graylog-url | --tomcat-logs | --otelcol-version | --home)
+      [[ $# -ge 2 ]] || usage_error "$1 needs a value"
+      case "$1" in
+        --graylog-url)     GRAYLOG_URL="$2" ;;
+        --tomcat-logs)     TOMCAT_LOGS="$2" ;;
+        --otelcol-version) OTELCOL_VERSION="${2#v}" ;;
+        --home)            HOME_DIR="$2" ;;
+      esac
+      shift 2
+      ;;
     --from-beginning) START_AT="beginning"; shift ;;
     --dry-run)        DRY_RUN=true; shift ;;
-    --home)           HOME_DIR="${2:-}"; shift 2 ;;
-    -h|--help)        usagefull; exit 0 ;;
-    -v|--version)     scriptinfo; exit 0 ;;
-    *) usage >&2; die "unknown argument: $1" ;;
+    -h | --help)      usagefull; exit 0 ;;
+    -v | --version)   scriptinfo; exit 0 ;;
+    *) usage_error "unknown argument: $1" ;;
   esac
 done
 
@@ -111,12 +145,17 @@ LOG_FILE="$HOME_DIR/otelcol.log"
 
 # True if the process exists and is not a zombie. In a container, PID 1 (e.g. Tomcat) may never
 # reap the stopped collector, which then stays as a zombie that kill -0 still finds.
+#   pid
 is_alive() {
-  kill -0 "$1" 2>/dev/null || return 1
-  [[ -r "/proc/$1/stat" ]] || return 0
-  [[ "$(awk '{print $3}' "/proc/$1/stat")" != "Z" ]]
+  local pid="$1"
+  kill -0 "$pid" 2>/dev/null || return 1
+  [[ -r "/proc/$pid/stat" ]] || return 0
+  [[ "$(awk '{print $3}' "/proc/$pid/stat")" != "Z" ]]
 }
-is_running() { [[ -f "$PID_FILE" ]] && is_alive "$(cat "$PID_FILE")"; }
+
+is_running() {
+  [[ -f "$PID_FILE" ]] && is_alive "$(cat "$PID_FILE")"
+}
 
 # The config reads its settings from environment variables; install stores them in $SETTINGS.
 load_settings() {
@@ -125,8 +164,9 @@ load_settings() {
 }
 
 do_install() {
-  [[ -n "$GRAYLOG_URL" ]] || { usage >&2; die "--graylog-url is required"; }
-  [[ -n "$TOMCAT_LOGS" ]] || { usage >&2; die "--tomcat-logs is required"; }
+  local endpoint insecure arch bin tarball expected actual
+  [[ -n "$GRAYLOG_URL" ]] || usage_error "--graylog-url is required"
+  [[ -n "$TOMCAT_LOGS" ]] || usage_error "--tomcat-logs is required"
   [[ "$TOMCAT_LOGS" == /* ]] || die "--tomcat-logs must be an absolute path: '$TOMCAT_LOGS'"
   [[ "$OTELCOL_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "invalid version: $OTELCOL_VERSION"
   [[ -f "$SCRIPT_DIR/tomcat-access-log.yaml" ]] || die "tomcat-access-log.yaml not found next to $0"
@@ -141,13 +181,13 @@ do_install() {
   [[ "$endpoint" == *:* ]] || endpoint="$endpoint:4317"
 
   case "$(uname -m)" in
-    x86_64|amd64)  arch=amd64 ;;
-    aarch64|arm64) arch=arm64 ;;
+    x86_64 | amd64)  arch=amd64 ;;
+    aarch64 | arm64) arch=arm64 ;;
     *) die "unsupported architecture: $(uname -m)" ;;
   esac
 
-  work="$(mktemp -d)"
-  trap 'rm -rf "$work"' EXIT
+  WORK_DIR="$(mktemp -d)"
+  trap 'rm -rf "$WORK_DIR"' EXIT
 
   bin="$BIN"
   if [[ "$("$BIN" --version 2>/dev/null | awk '{print $NF}' || true)" == "$OTELCOL_VERSION" ]]; then
@@ -156,16 +196,16 @@ do_install() {
     command -v curl >/dev/null || die "curl is required"
     tarball="otelcol-contrib_${OTELCOL_VERSION}_linux_${arch}.tar.gz"
     echo "==> Downloading $tarball"
-    curl -fsSL -o "$work/$tarball" "$RELEASES/v$OTELCOL_VERSION/$tarball" \
+    curl -fsSL -o "$WORK_DIR/$tarball" "$RELEASES/v$OTELCOL_VERSION/$tarball" \
       || die "download failed: $RELEASES/v$OTELCOL_VERSION/$tarball"
-    curl -fsSL -o "$work/$tarball.sha256" "$RELEASES/v$OTELCOL_VERSION/$tarball.sha256" \
+    curl -fsSL -o "$WORK_DIR/$tarball.sha256" "$RELEASES/v$OTELCOL_VERSION/$tarball.sha256" \
       || die "checksum download failed"
     echo "==> Verifying SHA-256 checksum"
-    expected="$(awk '{print $1}' "$work/$tarball.sha256")"
-    actual="$(sha256sum "$work/$tarball" | awk '{print $1}')"
+    expected="$(awk '{print $1}' "$WORK_DIR/$tarball.sha256")"
+    actual="$(sha256sum "$WORK_DIR/$tarball" | awk '{print $1}')"
     [[ -n "$expected" && "$expected" == "$actual" ]] || die "checksum mismatch, aborting"
-    tar -xzf "$work/$tarball" -C "$work" otelcol-contrib
-    bin="$work/otelcol-contrib"
+    tar -xzf "$WORK_DIR/$tarball" -C "$WORK_DIR" otelcol-contrib
+    bin="$WORK_DIR/otelcol-contrib"
   fi
 
   {
@@ -175,15 +215,15 @@ do_install() {
     printf 'GRAYLOG_OTLP_INSECURE=%q\n' "$insecure"
     printf 'OTELCOL_START_AT=%q\n' "$START_AT"
     printf 'OTELCOL_STORAGE_DIR=%q\n' "$HOME_DIR/storage"
-  } > "$work/otelcol.env"
+  } > "$WORK_DIR/otelcol.env"
 
   echo "==> Validating config"
-  (set -a; . "$work/otelcol.env"; set +a
+  (set -a; . "$WORK_DIR/otelcol.env"; set +a
    "$bin" validate --config="$SCRIPT_DIR/tomcat-access-log.yaml") || die "config is invalid"
 
   if [[ $DRY_RUN == true ]]; then
     echo "==> Dry run: settings that would be written to $SETTINGS"
-    cat "$work/otelcol.env"
+    cat "$WORK_DIR/otelcol.env"
     return
   fi
 
@@ -191,7 +231,7 @@ do_install() {
   mkdir -p "$HOME_DIR/bin" "$HOME_DIR/storage"
   [[ "$bin" == "$BIN" ]] || install -m 0755 "$bin" "$BIN"
   install -m 0644 "$SCRIPT_DIR/tomcat-access-log.yaml" "$CONFIG"
-  install -m 0644 "$work/otelcol.env" "$SETTINGS"
+  install -m 0644 "$WORK_DIR/otelcol.env" "$SETTINGS"
   # The installed copy runs start/stop/status, wherever the original came from.
   [[ "$SCRIPT_DIR" -ef "$HOME_DIR" ]] || install -m 0755 "$0" "$HOME_DIR/${SCRIPT_NAME}"
   echo
@@ -213,6 +253,7 @@ do_start() {
 }
 
 do_stop() {
+  local pid
   if ! is_running; then
     echo "otelcol-contrib is not running."
     rm -f "$PID_FILE"
@@ -229,15 +270,21 @@ do_stop() {
   echo "otelcol-contrib stopped."
 }
 
+do_status() {
+  if ! is_running; then
+    echo "otelcol-contrib is not running."
+    exit 1
+  fi
+  echo "otelcol-contrib is running (pid $(cat "$PID_FILE"))."
+}
+
 case "$COMMAND" in
-  install) do_install ;;
-  start)   do_start ;;
-  stop)    do_stop ;;
-  restart) do_stop; do_start ;;
-  status)
-    if is_running; then echo "otelcol-contrib is running (pid $(cat "$PID_FILE"))."
-    else echo "otelcol-contrib is not running."; exit 1; fi ;;
-  -h|--help) usagefull ;;
-  -v|--version) scriptinfo ;;
-  *) usage >&2; die "unknown command: $COMMAND" ;;
+  install)        do_install ;;
+  start)          do_start ;;
+  stop)           do_stop ;;
+  restart)        do_stop; do_start ;;
+  status)         do_status ;;
+  -h | --help)    usagefull ;;
+  -v | --version) scriptinfo ;;
+  *) usage_error "unknown command: $COMMAND" ;;
 esac
