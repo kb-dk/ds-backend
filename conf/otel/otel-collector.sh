@@ -11,7 +11,7 @@
 #%    Install and run the OpenTelemetry Collector (contrib) that ships Tomcat's access log
 #%    to a Graylog OpenTelemetry (OTLP gRPC) input, with the config tomcat-access-log.yaml
 #%    next to this script. Needs no root, no systemd and no package manager: works on any
-#%    Linux server and in the bff container.
+#%    Linux server and in the Tomcat containers (Dockerfile stage tomcat-otel).
 #%
 #% COMMANDS
 #%    install                       Download otelcol-contrib (skipped if that version is
