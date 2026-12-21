@@ -69,6 +69,12 @@
 #%    ${SCRIPT_NAME} --graylog-url http://graylog.example.org --graylog-stream kaltura \
 #%        --graylog-user admin --date 2026-12-15 --logs-dir ~/kaltura-logs
 #%
+#%    The files written today, so the same command works every day once they are written in the
+#%    morning (they hold yesterday's lines). For the files written yesterday, use
+#%    "$(date -d yesterday +%F)" with GNU date or "$(date -v-1d +%F)" with BSD date (macOS):
+#%    ${SCRIPT_NAME} --graylog-url http://graylog.example.org --graylog-stream kaltura \
+#%        --graylog-user admin --date "$(date +%F)" --logs-dir ~/kaltura-logs
+#%
 #%    One server's files written on a day, and two given files, without asking Graylog:
 #%    ${SCRIPT_NAME} --graylog-url http://graylog.example.org --graylog-stream kaltura \
 #%        --graylog-user admin --date 2026-12-15 --files 'se-cache-02-*' --logs-dir ~/kaltura-logs
