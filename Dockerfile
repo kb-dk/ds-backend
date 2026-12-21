@@ -160,16 +160,15 @@ CMD ["catalina.sh", "run"]
 
 
 # STAGE 7: Runtime for ds-discover
-FROM tomcat:9.0-jdk17-temurin-jammy AS ds-discover
-
-# Install envsubst
-RUN apt-get update && apt-get install -y gettext-base && rm -rf /var/lib/apt/lists/*
+FROM tomcat-otel AS ds-discover
 
 # Set working directory for configs
 WORKDIR /usr/local/tomcat/conf/ds-discover-configs
 
 # Copy files
 COPY --from=builder /build/ds-discover/target/*.war /usr/local/tomcat/webapps/ds-discover.war
+# The webapp's Maven coordinates, for docker-otel.sh
+COPY --from=builder /build/ds-discover/target/maven-archiver/pom.properties /opt/otel/pom.properties
 COPY --from=builder /build/conf/ds-discover/local/ds-discover.logback.xml .
 COPY --from=builder /build/conf/ds-discover/local/ds-discover-devel.template.yaml .
 COPY --from=builder /build/conf/ds-discover/local/entrypoint.sh /entrypoint.sh

@@ -131,6 +131,8 @@ services:
       - bff-access
       - ds-datahandler
       - ds-datahandler-access
+      - ds-discover
+      - ds-discover-access
       - ds-license
       - ds-license-access
       - ds-present
