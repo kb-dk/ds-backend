@@ -3,7 +3,7 @@
 # HEADER
 #================================================================
 #% SYNOPSIS
-#+    ${SCRIPT_NAME} --graylog-url URL --graylog-stream TITLE --graylog-user USER[:PASSWORD] [--date DATE] [--files PATTERN] [options]
+#+    ${SCRIPT_NAME} --graylog-url URL --graylog-stream TITLE (--graylog-user USER[:PASSWORD] | --graylog-netrc FILE) [--date DATE] [--files PATTERN] [options]
 #+    ${SCRIPT_NAME} [-hv]
 #%
 #% DESCRIPTION
@@ -47,9 +47,16 @@
 #%    --graylog-stream TITLE        Required: the stream the lines go to, e.g. kaltura. It must be
 #%                                  the --kaltura-stream given to init-graylog.sh.
 #%    --graylog-user USER[:PASSWORD]
-#%                                  Required without --force: the Graylog API user. Without
-#%                                  :PASSWORD the script asks for the password, which keeps it out
-#%                                  of the shell history and the process list.
+#%                                  The Graylog API user; this or --graylog-netrc is required
+#%                                  without --force. Without :PASSWORD the script asks for the
+#%                                  password, which keeps it out of the shell history.
+#%    --graylog-netrc FILE          Instead of --graylog-user, e.g. for runs without a terminal:
+#%                                  a netrc file with the API user, one line per Graylog host:
+#%                                    machine graylog.example.org login USER password PASSWORD
+#%                                  Make it readable only by you (chmod 600). For an access
+#%                                  token, the login is the token and the password is: token
+#%    Either way, curl gets the user and password on its standard input or from the file, not
+#%    on its command line, which anyone on the server can see in the process list.
 #%    --date DATE                   The day the files were written (their modification time),
 #%                                  YYYY-MM-DD or YYYYMMDD
 #%    --files PATTERN               A file name or a shell wildcard for the file names, e.g.
@@ -87,11 +94,11 @@
 #%    ${SCRIPT_NAME} --graylog-url http://localhost --graylog-stream kaltura \
 #%        --graylog-user admin:admin --date 2026-12-15 --logs-dir ~/kaltura-logs
 #%
-#%    Several days, one after the other (the password in the user: the script would ask for it
-#%    on every run):
+#%    Several days, one after the other, with the API user in a netrc file (with --graylog-user
+#%    the script would ask for the password on every run):
 #%    for d in 2026-12-10 2026-12-11 2026-12-12; do
 #%      ${SCRIPT_NAME} --graylog-url http://graylog.example.org --graylog-stream kaltura \
-#%          --graylog-user "admin:$PASSWORD" --date "$d" --logs-dir ~/kaltura-logs || break
+#%          --graylog-netrc ~/.graylog-netrc --date "$d" --logs-dir ~/kaltura-logs || break
 #%    done
 #%
 #================================================================
@@ -150,8 +157,9 @@ GRAYLOG_URL=""
 GRAYLOG_PORT_LOG=12201
 GRAYLOG_PORT_API=9000
 GRAYLOG_STREAM=""
-# The API user, to ask which files Graylog has: --graylog-user (user[:password])
+# The API user, to ask which files Graylog has: --graylog-user (user[:password]) or a netrc file
 GRAYLOG_AUTH=""
+GRAYLOG_NETRC=""
 DATE=""
 # Patterns for the file names, from --files and arguments without an option
 FILE_PATTERNS=()
@@ -233,9 +241,10 @@ count_in_graylog() {
   local name="${1}"
   local query response
   # Quotes and backslashes escaped for the quoted values in the query
-  query="log_stream:\"$(lucene_escape "${GRAYLOG_STREAM}")\" AND log_file:\"$(lucene_escape "${name}")\""
-  if ! response="$(curl --silent --show-error --fail-with-body --user "${GRAYLOG_AUTH}" \
-    --header 'Accept: application/json' --get "${GRAYLOG_API_URL}/api/search/universal/relative" \
+  query="log_stream:\"$(quote_escape "${GRAYLOG_STREAM}")\" AND log_file:\"$(quote_escape "${name}")\""
+  # The user on curl's standard input (CURL_AUTH_CONFIG), or from the netrc file (see CURL_AUTH)
+  if ! response="$(printf '%s\n' "${CURL_AUTH_CONFIG}" | curl --silent --show-error --fail-with-body \
+    "${CURL_AUTH[@]}" --header 'Accept: application/json' --get "${GRAYLOG_API_URL}/api/search/universal/relative" \
     --data range=0 --data limit=0 --data-urlencode "query=${query}" 2>&1)"; then
     die "Could not ask Graylog at ${GRAYLOG_API_URL} for ${name}: ${response}"
   fi
@@ -243,9 +252,10 @@ count_in_graylog() {
   [[ "${graylog_count}" =~ ^[0-9]+$ ]] || die "Unexpected answer from Graylog for ${name}: ${response}"
 }
 
-# Prints a value with its backslashes and double quotes escaped, for a quoted value in a query
+# Prints a value with its backslashes and double quotes escaped, for a quoted value in a Graylog
+# query or in curl's config
 #   value
-lucene_escape() {
+quote_escape() {
   local value="${1}"
   value="${value//\\/\\\\}"
   printf '%s' "${value//\"/\\\"}"
@@ -259,7 +269,7 @@ while [[ ${#} -gt 0 ]]; do
       shift
       set -- "${option%%=*}" "${option#*=}" "${@}"
       ;;
-    --graylog-url | --graylog-port-log | --graylog-port-api | --graylog-stream | --graylog-user | --date | --files | --logs-dir | --batch-size)
+    --graylog-url | --graylog-port-log | --graylog-port-api | --graylog-stream | --graylog-user | --graylog-netrc | --date | --files | --logs-dir | --batch-size)
       [[ ${#} -ge 2 ]] || usage_error "${1} needs a value."
       case "${1}" in
         --graylog-url) GRAYLOG_URL="${2}" ;;
@@ -267,6 +277,7 @@ while [[ ${#} -gt 0 ]]; do
         --graylog-port-api) GRAYLOG_PORT_API="${2}" ;;
         --graylog-stream) GRAYLOG_STREAM="${2}" ;;
         --graylog-user) GRAYLOG_AUTH="${2}" ;;
+        --graylog-netrc) GRAYLOG_NETRC="${2}" ;;
         --date) DATE="${2}" ;;
         --files) FILE_PATTERNS+=("${2}") ;;
         --logs-dir) LOGS_DIR="${2}" ;;
@@ -284,11 +295,12 @@ while [[ ${#} -gt 0 ]]; do
   esac
 done
 
-required=("--graylog-url:${GRAYLOG_URL}" "--graylog-stream:${GRAYLOG_STREAM}")
-[[ "${FORCE}" == true ]] || required+=("--graylog-user:${GRAYLOG_AUTH}")
-for option in "${required[@]}"; do
+for option in "--graylog-url:${GRAYLOG_URL}" "--graylog-stream:${GRAYLOG_STREAM}"; do
   [[ -n "${option#*:}" ]] || usage_error "${option%%:*} is required."
 done
+[[ -z "${GRAYLOG_AUTH}" || -z "${GRAYLOG_NETRC}" ]] || usage_error "Give --graylog-user or --graylog-netrc, not both."
+[[ "${FORCE}" == true || -n "${GRAYLOG_AUTH}${GRAYLOG_NETRC}" ]] \
+  || usage_error "--graylog-user or --graylog-netrc is required (or --force)."
 # Not all the files by accident: they can be many gigabytes. --files '*' picks them all.
 [[ -n "${DATE}" || ${#FILE_PATTERNS[@]} -gt 0 ]] || usage_error "Give --date, --files or both."
 
@@ -307,18 +319,27 @@ GRAYLOG_URL="${GRAYLOG_URL%/}"
 [[ "${GRAYLOG_URL#*://}" != *[:/]* ]] \
   || usage_error "--graylog-url must be a base URL without a port or a path, e.g. http://graylog.example.org, not '${GRAYLOG_URL}'."
 [[ -d "${LOGS_DIR}" ]] || die "No directory ${LOGS_DIR}."
+[[ -z "${GRAYLOG_NETRC}" || -r "${GRAYLOG_NETRC}" ]] || die "Cannot read the netrc file ${GRAYLOG_NETRC}."
 for tool in awk curl gzip jq; do
   command -v "${tool}" >/dev/null || die "${tool} is not installed."
 done
 
 GRAYLOG_API_URL="${GRAYLOG_URL}:${GRAYLOG_PORT_API}"
 # A user without ":password": ask for the password once (curl would ask for every file)
-if [[ "${FORCE}" != true && "${GRAYLOG_AUTH}" != *:* ]]; then
-  [[ -t 0 ]] || die "No password for the Graylog user '${GRAYLOG_AUTH}', and no terminal to ask for it."
+if [[ "${FORCE}" != true && -n "${GRAYLOG_AUTH}" && "${GRAYLOG_AUTH}" != *:* ]]; then
+  [[ -t 0 ]] || die "No password for the Graylog user '${GRAYLOG_AUTH}', and no terminal to ask for it (use --graylog-netrc)."
   read -r -s -p "Password for the Graylog user ${GRAYLOG_AUTH} at ${GRAYLOG_API_URL}: " graylog_password
   echo >&2
   GRAYLOG_AUTH="${GRAYLOG_AUTH}:${graylog_password}"
 fi
+# How curl gets the API user: from the netrc file, or as config on its standard input. Not with
+# --user, as anyone on the server can see curl's arguments in the process list.
+if [[ -n "${GRAYLOG_NETRC}" ]]; then
+  CURL_AUTH=(--netrc-file "${GRAYLOG_NETRC}")
+else
+  CURL_AUTH=(--config -)
+fi
+CURL_AUTH_CONFIG="user = \"$(quote_escape "${GRAYLOG_AUTH}")\""
 
 export GELF_URL="${GRAYLOG_URL}:${GRAYLOG_PORT_LOG}/gelf"
 # Created by a failed batch (see BATCH_AWK); the name is free, the file does not exist yet
