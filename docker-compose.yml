@@ -227,8 +227,10 @@ services:
     depends_on:
       keycloak:
         condition: service_healthy
-    environment:
-      TZ: UTC
+      graylog:
+        condition: service_healthy
+        required: true
+    environment: *tomcat-environment
     healthcheck:
       test: [ "CMD", "curl", "--silent", "--fail", "http://localhost:8080/ds-image/v1/monitor/status" ]
       interval: 60s
@@ -242,6 +244,7 @@ services:
       - aegis/docker/ds-backend/.env
     networks:
       - ds_archive_network
+      - graylog_network
     security_opt:
       - no-new-privileges:true
 

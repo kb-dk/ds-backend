@@ -133,6 +133,8 @@ services:
       - ds-datahandler-access
       - ds-discover
       - ds-discover-access
+      - ds-image
+      - ds-image-access
       - ds-license
       - ds-license-access
       - ds-present

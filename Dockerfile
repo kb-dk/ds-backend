@@ -187,16 +187,15 @@ CMD ["catalina.sh", "run"]
 
 
 # STAGE 8: Runtime for ds-image
-FROM tomcat:9.0-jdk17-temurin-jammy AS ds-image
-
-# Install envsubst
-RUN apt-get update && apt-get install -y gettext-base && rm -rf /var/lib/apt/lists/*
+FROM tomcat-otel AS ds-image
 
 # Set working directory for configs
 WORKDIR /usr/local/tomcat/conf/ds-image-configs
 
 # Copy files
 COPY --from=builder /build/ds-image/target/*.war /usr/local/tomcat/webapps/ds-image.war
+# The webapp's Maven coordinates, for docker-otel.sh
+COPY --from=builder /build/ds-image/target/maven-archiver/pom.properties /opt/otel/pom.properties
 COPY --from=builder /build/conf/ds-image/local/ds-image.logback.xml .
 COPY --from=builder /build/conf/ds-image/local/ds-image-devel.template.yaml .
 COPY --from=builder /build/conf/ds-image/local/entrypoint.sh /entrypoint.sh
