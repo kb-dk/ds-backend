@@ -129,6 +129,8 @@ services:
       # Add a service when it starts sending logs to Graylog.
       - bff
       - bff-access
+      - ds-datahandler
+      - ds-datahandler-access
       - ds-license
       - ds-license-access
       - ds-present
