@@ -19,7 +19,8 @@
 #%    ...), take the timestamp from the line and set the level from the status. A line in another
 #%    format keeps Graylog's receive time.
 #%
-#%    The files in --logs-dir are picked with --date, --files or both (at least one is required):
+#%    The .log.gz files in --logs-dir are picked with --date, --files or both (at least one is
+#%    required):
 #%      1. --date keeps the files modified on that day (local time), not by the date in their
 #%         name. A file is written early in the morning with the lines of the day before, so
 #%         --date 2026-12-15 sends the files written on 15 December.
@@ -327,7 +328,7 @@ trap 'rm -f "${GELF_FAILED}"' EXIT
 
 shopt -s nullglob
 files=()
-for file in "${LOGS_DIR%/}"/*.gz; do
+for file in "${LOGS_DIR%/}"/*.log.gz; do
   # 1. --date: the modification date; date -r FILE works with both GNU and BSD (macOS) date
   if [[ -n "${DATE}" && "$(date -r "${file}" +%Y%m%d)" != "${DATE}" ]]; then
     continue
@@ -338,7 +339,7 @@ done
 if [[ ${#files[@]} -eq 0 ]]; then
   selection="${DATE:+written on ${DATE:0:4}-${DATE:4:2}-${DATE:6:2}}"
   [[ ${#FILE_PATTERNS[@]} -eq 0 ]] || selection="${selection:+${selection} and }matching ${FILE_PATTERNS[*]}"
-  die "No .gz file in ${LOGS_DIR} ${selection}."
+  die "No .log.gz file in ${LOGS_DIR} ${selection}."
 fi
 
 if [[ "${DRY_RUN}" == true ]]; then
