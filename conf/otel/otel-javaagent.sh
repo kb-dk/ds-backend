@@ -10,7 +10,7 @@
 #% DESCRIPTION
 #%    Install the OpenTelemetry Java agent in a Tomcat, so the Tomcat's logs go to a Graylog
 #%    OpenTelemetry (OTLP gRPC) input. Needs no root and no package manager: works on any
-#%    Linux server and in the bff container.
+#%    Linux server and in the Tomcat containers (Dockerfile stage tomcat-otel).
 #%    The agent is attached through Tomcat's bin/setenv.sh, which catalina.sh reads at startup:
 #%    the script writes bin/setenv-otel.sh and adds one line to bin/setenv.sh that reads it
 #%    (setenv.sh is created if it does not exist). Restart Tomcat afterwards.

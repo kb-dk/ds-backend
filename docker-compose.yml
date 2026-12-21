@@ -2,6 +2,19 @@
 include:
   - docker-graylog.yml
 
+# Environment of the Tomcat services. Their OpenTelemetry Java agent sends their logs to Graylog, with
+# the webapp's Maven artifactId as service name (conf/otel/docker-otel.sh). Graylog's OpenTelemetry
+# input accepts logs over gRPC only, so traces and metrics are disabled. Override the endpoint with
+# OTEL_GRAYLOG_ENDPOINT.
+x-tomcat-environment: &tomcat-environment
+  TZ: UTC
+  OTEL_TRACES_EXPORTER: none
+  OTEL_METRICS_EXPORTER: none
+  OTEL_LOGS_EXPORTER: otlp
+  OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: grpc
+  OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: ${OTEL_GRAYLOG_ENDPOINT:-http://graylog:4317}
+  OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=local
+
 services:
   ds-storage:
     image: ds-storage/master:latest
@@ -20,8 +33,10 @@ services:
         condition: service_healthy
       flyway-storage:
         condition: service_completed_successfully
-    environment:
-      TZ: UTC
+      graylog:
+        condition: service_healthy
+        required: true
+    environment: *tomcat-environment
     healthcheck:
       test: [ "CMD", "curl", "--silent", "--fail", "http://localhost:8080/ds-storage/v1/monitor/status" ]
       interval: 60s
@@ -36,6 +51,7 @@ services:
     networks:
       - ds_archive_network
       - postgres_network
+      - graylog_network
     security_opt:
       - no-new-privileges:true
 
@@ -56,8 +72,10 @@ services:
         condition: service_healthy
       flyway-license:
         condition: service_completed_successfully
-    environment:
-      TZ: UTC
+      graylog:
+        condition: service_healthy
+        required: true
+    environment: *tomcat-environment
     healthcheck:
       test: [ "CMD", "curl", "--silent", "--fail", "http://localhost:8080/ds-license/v1/monitor/status" ]
       interval: 60s
@@ -73,6 +91,7 @@ services:
       - ds_archive_network
       - postgres_network
       - solr_network
+      - graylog_network
     security_opt:
       - no-new-privileges:true
 
@@ -91,8 +110,10 @@ services:
     depends_on:
       keycloak:
         condition: service_healthy
-    environment:
-      TZ: UTC
+      graylog:
+        condition: service_healthy
+        required: true
+    environment: *tomcat-environment
     healthcheck:
       test: [ "CMD", "curl", "--silent", "--fail", "http://localhost:8080/ds-present/v1/monitor/status" ]
       interval: 60s
@@ -106,6 +127,7 @@ services:
       - aegis/docker/ds-backend/.env
     networks:
       - ds_archive_network
+      - graylog_network
     security_opt:
       - no-new-privileges:true
 
@@ -128,8 +150,10 @@ services:
         condition: service_healthy
       flyway-datahandler:
         condition: service_completed_successfully
-    environment:
-      TZ: UTC
+      graylog:
+        condition: service_healthy
+        required: true
+    environment: *tomcat-environment
     healthcheck:
       test: [ "CMD", "curl", "--silent", "--fail", "http://localhost:8080/ds-datahandler/v1/monitor/status" ]
       interval: 60s
@@ -145,6 +169,7 @@ services:
       - ds_archive_network
       - postgres_network
       - solr_network
+      - graylog_network
     security_opt:
       - no-new-privileges:true
 
@@ -165,8 +190,10 @@ services:
         condition: service_healthy
       solr:
         condition: service_healthy
-    environment:
-      TZ: UTC
+      graylog:
+        condition: service_healthy
+        required: true
+    environment: *tomcat-environment
     healthcheck:
       test: [ "CMD", "curl", "--silent", "--fail", "http://localhost:8080/ds-discover/v1/monitor/status" ]
       interval: 60s
@@ -181,6 +208,7 @@ services:
     networks:
       - ds_archive_network
       - solr_network
+      - graylog_network
     security_opt:
       - no-new-privileges:true
 
@@ -199,8 +227,10 @@ services:
     depends_on:
       keycloak:
         condition: service_healthy
-    environment:
-      TZ: UTC
+      graylog:
+        condition: service_healthy
+        required: true
+    environment: *tomcat-environment
     healthcheck:
       test: [ "CMD", "curl", "--silent", "--fail", "http://localhost:8080/ds-image/v1/monitor/status" ]
       interval: 60s
@@ -214,6 +244,7 @@ services:
       - aegis/docker/ds-backend/.env
     networks:
       - ds_archive_network
+      - graylog_network
     security_opt:
       - no-new-privileges:true
 
@@ -235,17 +266,7 @@ services:
       graylog:
         condition: service_healthy
         required: true
-    environment:
-      TZ: UTC
-      # OpenTelemetry Java agent: Graylog's OpenTelemetry input accepts logs over gRPC only,
-      # so traces and metrics are disabled. Override the endpoint with OTEL_GRAYLOG_ENDPOINT.
-      OTEL_SERVICE_NAME: bff
-      OTEL_TRACES_EXPORTER: none
-      OTEL_METRICS_EXPORTER: none
-      OTEL_LOGS_EXPORTER: otlp
-      OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: grpc
-      OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: ${OTEL_GRAYLOG_ENDPOINT:-http://graylog:4317}
-      OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=local
+    environment: *tomcat-environment
     healthcheck:
       test: [ "CMD", "curl", "--silent", "--fail", "http://localhost:8080/bff/v1/monitor/status" ]
       interval: 60s
