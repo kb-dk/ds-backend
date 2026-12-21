@@ -129,6 +129,8 @@ services:
       # Add a service when it starts sending logs to Graylog.
       - bff
       - bff-access
+      - ds-storage
+      - ds-storage-access
     volumes:
       - ./conf/graylog/init-graylog.sh:/init-graylog.sh:ro
       - ./conf/graylog/rules:/rules:ro

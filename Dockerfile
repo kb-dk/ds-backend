@@ -51,16 +51,15 @@ COPY conf/otel/docker-otel.sh /opt/otel/docker-otel.sh
 
 
 # STAGE 3: Runtime for ds-storage
-FROM tomcat:9.0-jdk17-temurin-jammy AS ds-storage
-
-# Install envsubst
-RUN apt-get update && apt-get install -y gettext-base && rm -rf /var/lib/apt/lists/*
+FROM tomcat-otel AS ds-storage
 
 # Set working directory for configs
 WORKDIR /usr/local/tomcat/conf/ds-storage-configs
 
 # Copy files
 COPY --from=builder /build/ds-storage/target/*.war /usr/local/tomcat/webapps/ds-storage.war
+# The webapp's Maven coordinates, for docker-otel.sh
+COPY --from=builder /build/ds-storage/target/maven-archiver/pom.properties /opt/otel/pom.properties
 COPY --from=builder /build/conf/ds-storage/local/ds-storage.logback.xml .
 COPY --from=builder /build/conf/ds-storage/local/ds-storage-devel.template.yaml .
 COPY --from=builder /build/conf/ds-storage/local/entrypoint.sh /entrypoint.sh
