@@ -105,16 +105,15 @@ CMD ["catalina.sh", "run"]
 
 
 # STAGE 5: Runtime for ds-present
-FROM tomcat:9.0-jdk17-temurin-jammy AS ds-present
-
-# Install envsubst
-RUN apt-get update && apt-get install -y gettext-base && rm -rf /var/lib/apt/lists/*
+FROM tomcat-otel AS ds-present
 
 # Set working directory for configs
 WORKDIR /usr/local/tomcat/conf/ds-present-configs
 
 # Copy files
 COPY --from=builder /build/ds-present/target/*.war /usr/local/tomcat/webapps/ds-present.war
+# The webapp's Maven coordinates, for docker-otel.sh
+COPY --from=builder /build/ds-present/target/maven-archiver/pom.properties /opt/otel/pom.properties
 COPY --from=builder /build/conf/ds-present/local/ds-present.logback.xml .
 COPY --from=builder /build/conf/ds-present/local/ds-present-devel.template.yaml .
 COPY --from=builder /build/conf/ds-present/local/entrypoint.sh /entrypoint.sh

@@ -131,6 +131,8 @@ services:
       - bff-access
       - ds-license
       - ds-license-access
+      - ds-present
+      - ds-present-access
       - ds-storage
       - ds-storage-access
     volumes:
