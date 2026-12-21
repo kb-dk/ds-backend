@@ -24,7 +24,33 @@ RUN --mount=type=secret,id=maven_settings \
     mvn --settings "/run/secrets/maven_settings" clean install -DskipTests
 
 
-# STAGE 2: Runtime for ds-storage
+# STAGE 2: Base of the Tomcat services
+# envsubst for the entrypoints, and OpenTelemetry, installed with the same scripts as on the servers:
+#   - the Java agent, attached through Tomcat's bin/setenv.sh, sends the webapp's logs to Graylog
+#   - the Collector sends Tomcat's access log, which the Java agent cannot see
+# Each service's entrypoint.sh sources docker-otel.sh, which takes the service name and version from
+# the webapp's pom.properties (each stage copies it to /opt/otel) and starts the Collector.
+FROM tomcat:9.0-jdk17-temurin-jammy AS tomcat-otel
+
+RUN apt-get update && apt-get install -y gettext-base && rm -rf /var/lib/apt/lists/*
+
+COPY conf/otel/otel-javaagent.sh conf/otel/otel-collector.sh conf/otel/tomcat-access-log.yaml /tmp/otel/
+# The script requires a service name; docker-otel.sh sets the webapp's name when the container starts.
+RUN bash /tmp/otel/otel-javaagent.sh install \
+        --home /opt/otel \
+        --catalina-base /usr/local/tomcat \
+        --graylog-url http://graylog:4317 \
+        --service-name tomcat \
+        --environment local
+RUN bash /tmp/otel/otel-collector.sh install \
+        --home /opt/otelcol \
+        --graylog-url http://graylog:4317 \
+        --tomcat-logs /usr/local/tomcat/logs \
+        --from-beginning
+COPY conf/otel/docker-otel.sh /opt/otel/docker-otel.sh
+
+
+# STAGE 3: Runtime for ds-storage
 FROM tomcat:9.0-jdk17-temurin-jammy AS ds-storage
 
 # Install envsubst
@@ -52,7 +78,7 @@ ENTRYPOINT ["/entrypoint.sh"]
 CMD ["catalina.sh", "run"]
 
 
-# STAGE 3: Runtime for ds-license
+# STAGE 4: Runtime for ds-license
 FROM tomcat:9.0-jdk17-temurin-jammy AS ds-license
 
 # Install envsubst
@@ -80,7 +106,7 @@ ENTRYPOINT ["/entrypoint.sh"]
 CMD ["catalina.sh", "run"]
 
 
-# STAGE 4: Runtime for ds-present
+# STAGE 5: Runtime for ds-present
 FROM tomcat:9.0-jdk17-temurin-jammy AS ds-present
 
 # Install envsubst
@@ -108,7 +134,7 @@ ENTRYPOINT ["/entrypoint.sh"]
 CMD ["catalina.sh", "run"]
 
 
-# STAGE 5: Runtime for ds-datahandler
+# STAGE 6: Runtime for ds-datahandler
 FROM tomcat:9.0-jdk17-temurin-jammy AS ds-datahandler
 
 # Install envsubst
@@ -137,7 +163,7 @@ ENTRYPOINT ["/entrypoint.sh"]
 CMD ["catalina.sh", "run"]
 
 
-# STAGE 6: Runtime for ds-discover
+# STAGE 7: Runtime for ds-discover
 FROM tomcat:9.0-jdk17-temurin-jammy AS ds-discover
 
 # Install envsubst
@@ -165,7 +191,7 @@ ENTRYPOINT ["/entrypoint.sh"]
 CMD ["catalina.sh", "run"]
 
 
-# STAGE 7: Runtime for ds-image
+# STAGE 8: Runtime for ds-image
 FROM tomcat:9.0-jdk17-temurin-jammy AS ds-image
 
 # Install envsubst
@@ -193,39 +219,16 @@ ENTRYPOINT ["/entrypoint.sh"]
 CMD ["catalina.sh", "run"]
 
 
-# STAGE 8: Runtime for bff
-FROM tomcat:9.0-jdk17-temurin-jammy AS bff
-
-# Install envsubst
-RUN apt-get update && apt-get install -y gettext-base && rm -rf /var/lib/apt/lists/*
+# STAGE 9: Runtime for bff
+FROM tomcat-otel AS bff
 
 # Set working directory for configs
 WORKDIR /usr/local/tomcat/conf/bff-configs
 
 # Copy files
 COPY --from=builder /build/bff/target/*.war /usr/local/tomcat/webapps/bff.war
-
-# OpenTelemetry Java agent, installed with the same script as on the servers and attached through
-# Tomcat's bin/setenv.sh. The OTEL_* variables of the bff service in docker-compose.yml win.
-COPY conf/otel/otel-javaagent.sh /tmp/otel/
-RUN bash /tmp/otel/otel-javaagent.sh install \
-        --home /opt/otel \
-        --catalina-base /usr/local/tomcat \
-        --graylog-url http://graylog:4317 \
-        --service-name bff \
-        --environment local
-
-# OpenTelemetry Collector, which sends Tomcat's access log to Graylog (the Java agent cannot see it),
-# installed with the same script as on the servers. entrypoint.sh starts it.
-COPY conf/otel/otel-collector.sh conf/otel/tomcat-access-log.yaml /tmp/otel/
-RUN bash /tmp/otel/otel-collector.sh install \
-        --home /opt/otelcol \
-        --graylog-url http://graylog:4317 \
-        --tomcat-logs /usr/local/tomcat/logs \
-        --from-beginning
-
-# bff's Maven coordinates; entrypoint.sh sends the version as the resource attribute service.version
-COPY --from=builder /build/bff/target/maven-archiver/pom.properties /opt/otel/bff-pom.properties
+# The webapp's Maven coordinates, for docker-otel.sh
+COPY --from=builder /build/bff/target/maven-archiver/pom.properties /opt/otel/pom.properties
 
 COPY --from=builder /build/conf/bff/local/bff.logback.xml .
 COPY --from=builder /build/conf/bff/local/bff-devel.template.yaml .
@@ -243,7 +246,7 @@ RUN sed -i 's/<Connector port="8080"/<Connector port="8080" encodedSolidusHandli
 ENTRYPOINT ["/entrypoint.sh"]
 CMD ["catalina.sh", "run"]
 
-# STAGE 9: Runtime for solr
+# STAGE 10: Runtime for solr
 FROM solr:9.4.0 AS solr
 
 COPY --chown=solr:solr --from=builder /build/ds-present/target/solr/dssolr/conf /opt/solr/user_config/conf

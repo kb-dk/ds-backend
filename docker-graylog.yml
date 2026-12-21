@@ -125,7 +125,8 @@ services:
       - --graylog-user=admin:admin
       - --stream-title=ds-backend
       # Services whose logs go to the shared stream (their OpenTelemetry service.name), one list
-      # item per service, e.g. bff and ds-storage. Add a service when it starts sending logs to Graylog.
+      # item per service: each Tomcat webapp (its Maven artifactId) and its access log (-access).
+      # Add a service when it starts sending logs to Graylog.
       - bff
       - bff-access
     volumes:
