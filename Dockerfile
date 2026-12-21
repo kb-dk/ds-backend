@@ -78,16 +78,15 @@ CMD ["catalina.sh", "run"]
 
 
 # STAGE 4: Runtime for ds-license
-FROM tomcat:9.0-jdk17-temurin-jammy AS ds-license
-
-# Install envsubst
-RUN apt-get update && apt-get install -y gettext-base && rm -rf /var/lib/apt/lists/*
+FROM tomcat-otel AS ds-license
 
 # Set working directory for configs
 WORKDIR /usr/local/tomcat/conf/ds-license-configs
 
 # Copy files
 COPY --from=builder /build/ds-license/target/*.war /usr/local/tomcat/webapps/ds-license.war
+# The webapp's Maven coordinates, for docker-otel.sh
+COPY --from=builder /build/ds-license/target/maven-archiver/pom.properties /opt/otel/pom.properties
 COPY --from=builder /build/conf/ds-license/local/ds-license.logback.xml .
 COPY --from=builder /build/conf/ds-license/local/ds-license-devel.template.yaml .
 COPY --from=builder /build/conf/ds-license/local/entrypoint.sh /entrypoint.sh

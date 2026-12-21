@@ -72,8 +72,10 @@ services:
         condition: service_healthy
       flyway-license:
         condition: service_completed_successfully
-    environment:
-      TZ: UTC
+      graylog:
+        condition: service_healthy
+        required: true
+    environment: *tomcat-environment
     healthcheck:
       test: [ "CMD", "curl", "--silent", "--fail", "http://localhost:8080/ds-license/v1/monitor/status" ]
       interval: 60s
@@ -89,6 +91,7 @@ services:
       - ds_archive_network
       - postgres_network
       - solr_network
+      - graylog_network
     security_opt:
       - no-new-privileges:true
 
